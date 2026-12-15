@@ -161,5 +161,33 @@ namespace UnitTests
             Console.WriteLine($"200k nodes: Load={swLoad.ElapsedMilliseconds}ms, Search={swSearch.ElapsedMilliseconds}ms, Reset={swReset.ElapsedMilliseconds}ms");
             Assert.IsTrue(swSearch.ElapsedMilliseconds < 250, $"Search took too long: {swSearch.ElapsedMilliseconds}ms");
         }
+
+        [TestMethod]
+        public void ZoomIn_NavigateBack_DepthSelect_AndLiveStats_Work()
+        {
+            var vm = new CallTreeExplorerViewModel();
+            vm.LoadRoot(BuildSampleTree());
+
+            // Initially 4 non-banned nodes: Main, ProcessOrder, SaveOrder, OnDone
+            Assert.AreEqual(4, vm.IncludedCallCount);
+            Assert.AreEqual(4, vm.IncludedTypeCount);
+            Assert.IsFalse(vm.CanNavigateBack);
+
+            // Depth <= 1 includes only Main + ProcessOrder (B and C are banned!)
+            vm.SetIncludedByMaxDepth(1);
+            Assert.AreEqual(2, vm.IncludedCallCount);
+
+            // Zoom into ProcessOrder (index 1)
+            vm.ZoomInto(vm.VisibleItems[1]);
+            Assert.IsTrue(vm.CanNavigateBack);
+            Assert.AreEqual("App.dll!Ns.Service.ProcessOrder", vm.CurrentRootName);
+            Assert.AreEqual(2, vm.TotalNodeCount); // ProcessOrder + SaveOrder
+
+            // Navigate back to Main
+            vm.NavigateBack();
+            Assert.IsFalse(vm.CanNavigateBack);
+            Assert.AreEqual("App.dll!Ns.App.Main", vm.CurrentRootName);
+            Assert.AreEqual(7, vm.TotalNodeCount);
+        }
     }
 }

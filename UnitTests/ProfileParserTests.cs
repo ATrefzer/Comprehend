@@ -222,5 +222,55 @@ namespace UnitTests
             Assert.IsTrue(byId[2UL].HasVisibleChildren);
             Assert.IsTrue(byId[3UL].IsRecursive);
         }
+
+        [TestMethod]
+        public async Task SequenceTraceExplorerViewModel_ScansSummaryAndLoadsVariations()
+        {
+            var indexPath = Path.Combine(_tempDir, "app.index");
+            File.WriteAllText(
+                indexPath,
+                "1\tApp.dll!Ns.App.Main\t+\r\n2\tApp.dll!Ns.Worker.Process\t+\r\n3\tApp.dll!Ns.Worker.Leaf\t-\r\n4\tApp.dll!Ns.Unused.NeverCalled\t+",
+                Encoding.Unicode);
+
+            var profilePath = WriteV2Profile(
+                "app.profile",
+                (1UL, new[]
+                {
+                    (Tokens.TokenEnter, 1UL),
+                    (Tokens.TokenEnter, 2UL),
+                    (Tokens.TokenEnter, 3UL),
+                    (Tokens.TokenLeave, 3UL),
+                    (Tokens.TokenLeave, 2UL),
+                    (Tokens.TokenEnter, 2UL),
+                    (Tokens.TokenLeave, 2UL),
+                    (Tokens.TokenLeave, 1UL),
+                }));
+
+            var vm = new Launcher.SequenceTraceExplorerViewModel();
+            await vm.LoadProfileAsync(profilePath, indexPath, Filter.Default());
+
+            // OnlyCalledFunctions=true hides NeverCalled -> 3 functions visible
+            Assert.AreEqual(3, vm.FilteredFunctions.Count);
+            var mainStats = vm.FilteredFunctions.Single(f => f.FullName.EndsWith(".Main"));
+            var processStats = vm.FilteredFunctions.Single(f => f.FullName.EndsWith(".Process"));
+            Assert.IsTrue(mainStats.IsThreadRoot);
+            Assert.AreEqual(1, mainStats.CallCount);
+            Assert.IsFalse(processStats.IsThreadRoot);
+            Assert.AreEqual(2, processStats.CallCount);
+
+            // Roots only filter
+            vm.OnlyRootFunctions = true;
+            Assert.AreEqual(1, vm.FilteredFunctions.Count);
+            vm.OnlyRootFunctions = false;
+
+            // Select Process -> should find 2 variations + 1 "All combined" item = 3 dropdown entries
+            await vm.SelectEntryFunctionAsync("App.dll!Ns.Worker.Process");
+            Assert.AreEqual(3, vm.TraceVariations.Count);
+            Assert.AreEqual(2, vm.CallTreeVm.TotalNodeCount); // Trace #1: Process -> Leaf
+
+            // Switch to Trace #2 (Process with no children)
+            vm.SelectedTraceVariation = vm.TraceVariations[1];
+            Assert.AreEqual(1, vm.CallTreeVm.TotalNodeCount);
+        }
     }
 }

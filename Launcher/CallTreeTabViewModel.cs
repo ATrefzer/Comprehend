@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -21,17 +20,12 @@ namespace Launcher
     internal class CallTreeTabViewModel : INotifyPropertyChanged
     {
         private readonly BackgroundExecutionService _backgroundService;
-
-        private CallTree _callTrace;
-        private Dictionary<ulong, FunctionInfo> _idToFunctionInfo;
         private Profile _selectedProfile;
-
 
         public CallTreeTabViewModel(BackgroundExecutionService backgroundService)
         {
             _backgroundService = backgroundService;
             LoadCommand = new DelegateCommand(async () => await ExecuteLoad());
-
             EditFilterCommand = new DelegateCommand(ExecuteEditFilter);
         }
 
@@ -49,8 +43,6 @@ namespace Launcher
                     _selectedProfile = value;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(IsProfileSelected));
-
-                    //CommandManager.InvalidateRequerySuggested();
                 }
             }
         }
@@ -84,93 +76,22 @@ namespace Launcher
 
             try
             {
-                _callTrace = null;
+                var preFilter = Filter.FromFile(GetFilterFilePath());
 
-                // Get start function. The included functions is determined later in the call tree explorer view.
-                var startFunction = GetStartFunction(profile);
-                if (startFunction == null)
+                var view = new CallTreeExplorerView
                 {
-                    MessageBox.Show("No start function selected!");
-                    return;
-                }
-
-
-                // Find traces in profile
-                await _backgroundService.RunWithProgress(progress => _callTrace = LoadFromProfile(progress, profile, startFunction));
-                if (!_callTrace.SequenceVariations.Any())
-                {
-                    MessageBox.Show("No sequences found for the start function!");
-                    return;
-                }
-
-
-                var funcCall = _callTrace.SequenceVariations.First();
-
-                // Add a dummy caller if we have more than one trace with the given start function
-                if (_callTrace.SequenceVariations.Count > 1)
-                {
-                    var actor = TreeCall.CreateActor();
-                    foreach (var sequence in _callTrace.SequenceVariations)
-                    {
-                        actor.Children.Add(sequence);
-                    }
-
-                    funcCall = actor;
-                }
-
-
-                // Open explorer view with all traces
-                var vm = new CallTreeExplorerViewModel();
-                vm.LoadRoot(funcCall);
-                var view = new CallTreeExplorerView();
-                view.ExportAction = Export;
-                view.DataContext = vm;
+                    Title = $"Sequence Trace Explorer - {profile.BaseFile}",
+                    ExportAction = (root, simplify) => Export(profile, root, simplify)
+                };
                 view.Show();
+
+                await view.LoadProfileAsync(profile.EventFile, profile.IndexFile, preFilter);
             }
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message, "Reading profile file failed!");
             }
         }
-
-        private FunctionInfo GetStartFunction(Profile profile)
-        {
-            var preFilter = Filter.FromFile(GetFilterFilePath());
-            var parser = new ProfileParser();
-            _idToFunctionInfo = parser.ParseIndex(profile.IndexFile, preFilter);
-
-
-            // All functions that are included according to the pre filter file
-            // These functions can be hidden or made visible
-            var preSelection = _idToFunctionInfo.Values.Where(info => !info.IsBanned).Select(info => new FunctionInfoViewModel(info));
-
-            var wnd = new FunctionPickerView();
-
-            Task CloseWindow(FunctionPickerViewModel pickerViewModel)
-            {
-                wnd.Close();
-                return Task.CompletedTask;
-            }
-
-            var pickerConfig = new FunctionPickerConfig
-            {
-                Instructions = null,
-                DoFunc = CloseWindow,
-                HasStartFunction = true,
-                ShowIncludeColumn = false,
-                ExecuteButtonText = "OK"
-            };
-
-            var viewModel = new FunctionPickerViewModel(pickerConfig);
-            viewModel.Initialize(preSelection);
-            wnd.DataContext = viewModel;
-
-
-            wnd.ShowDialog();
-
-            return viewModel.StartFunction;
-        }
-
 
         protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
         {
@@ -179,13 +100,10 @@ namespace Launcher
 
         private string GetFilterFilePath()
         {
-            // Assume filter file
             var assembly = Assembly.GetCallingAssembly().Location;
             var fi = new FileInfo(assembly);
             var launcherDir = fi.DirectoryName ?? ".\\";
-            var filterDef = Path.Combine(launcherDir, "filters.txt");
-
-            return filterDef;
+            return Path.Combine(launcherDir, "filters.txt");
         }
 
         private void ExecuteEditFilter()
@@ -195,81 +113,69 @@ namespace Launcher
             {
                 using (File.CreateText(filterDef))
                 {
-                    // Just create
                 }
             }
 
-            Process.Start(filterDef);
+            Process.Start(new ProcessStartInfo(filterDef) { UseShellExecute = true });
         }
 
-
-        private CallTree LoadFromProfile(IProgress progress, Profile profile, FunctionInfo startFunction)
+        private void Export(Profile profile, TreeCall root, bool simplify)
         {
-            if (_callTrace != null)
+            if (root == null || profile == null)
             {
-                return null;
+                return;
             }
 
-            // Reuse index already parsed in GetStartFunction (avoids parsing + regex-filtering twice)
-            if (_idToFunctionInfo == null)
+            try
             {
-                var parser = new ProfileParser(progress);
-                var preFilter = Filter.FromFile(GetFilterFilePath());
-                _idToFunctionInfo = parser.ParseIndex(profile.IndexFile, preFilter);
-            }
-
-            return CallTree.FromProfile(profile.EventFile, _idToFunctionInfo, startFunction, progress);
-        }
-
-
-        private void Export(TreeCall root, bool simplify)
-        {
-            var fullPath = Assembly.GetExecutingAssembly().Location;
-            if (_callTrace != null)
-            {
-                var exporter = new SequenceDiagramExport(_selectedProfile.GetName(), simplify);
-                exporter.Export(GetOutputPlantumlFile(_selectedProfile), root);
-
+                var fullPath = Assembly.GetExecutingAssembly().Location;
+                var pumlFile = GetOutputPlantumlFile(profile);
+                var exporter = new SequenceDiagramExport(profile.GetName(), simplify);
+                exporter.Export(pumlFile, root);
 
                 var exeDir = Path.GetDirectoryName(fullPath);
 
-                var psi = new ProcessStartInfo();
-                psi.FileName = "java.exe";
-                psi.Arguments = "-jar " + "\"" + Path.Combine(exeDir, "Dependencies", "plantuml.jar") + "\" \"" + GetOutputPlantumlFile(_selectedProfile) + "\" -tsvg";
-                psi.CreateNoWindow = true;
-                psi.RedirectStandardError = true;
-                psi.RedirectStandardOutput = true;
-                psi.UseShellExecute = false;
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "java.exe",
+                    Arguments = "-jar \"" + Path.Combine(exeDir, "Dependencies", "plantuml.jar") + "\" \"" + pumlFile + "\" -tsvg",
+                    CreateNoWindow = true,
+                    RedirectStandardError = true,
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false
+                };
 
-                var process = Process.Start(psi);
+                using var process = Process.Start(psi);
                 if (process == null)
                 {
                     return;
                 }
 
+                string error = process.StandardError.ReadToEnd();
                 process.WaitForExit();
 
                 if (process.ExitCode != 0)
                 {
-                    var error = process.StandardError.ReadToEnd();
-                    throw new Exception(error);
+                    throw new Exception(string.IsNullOrWhiteSpace(error) ? $"PlantUML exited with code {process.ExitCode}" : error);
                 }
 
-                var file = GetOutputSvgFile(_selectedProfile);
+                var svgFile = GetOutputSvgFile(profile);
                 var viewer = new SvgViewer();
-                viewer.LoadImage(file);
+                viewer.LoadImage(svgFile);
                 viewer.Show();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Sequence diagram export failed!");
             }
         }
 
-
-        private string GetOutputPlantumlFile(Profile profile)
+        private static string GetOutputPlantumlFile(Profile profile)
         {
             return Path.Combine(profile.Directory, profile.GetName() + ".plantuml");
         }
 
-
-        private string GetOutputSvgFile(Profile profile)
+        private static string GetOutputSvgFile(Profile profile)
         {
             return Path.Combine(profile.Directory, profile.GetName() + ".svg");
         }

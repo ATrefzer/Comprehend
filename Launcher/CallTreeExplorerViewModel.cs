@@ -13,11 +13,16 @@ namespace Launcher
     public sealed class CallTreeExplorerViewModel : INotifyPropertyChanged
     {
         private TreeCall _root;
+        private readonly Stack<TreeCall> _rootHistory = new Stack<TreeCall>();
         private List<FlatTreeNode> _allNodes = new List<FlatTreeNode>();
         private bool[] _filterMask;
+        private bool _suppressStatsRefresh;
         private int _lastMatchCount;
         private long _lastSearchMs;
+        private int _includedCallCount;
+        private int _includedTypeCount;
         private string _statusText = string.Empty;
+        private string _selectionSummaryText = string.Empty;
 
         public CallTreeExplorerViewModel()
         {
@@ -28,7 +33,17 @@ namespace Launcher
 
         public ICommand SearchCommand { get; }
 
+        public TreeCall CurrentRoot => _root;
+
+        public string CurrentRootName => _root?.FullName ?? string.Empty;
+
+        public bool CanNavigateBack => _rootHistory.Count > 0;
+
         public int TotalNodeCount => _allNodes.Count;
+
+        public int IncludedCallCount => _includedCallCount;
+
+        public int IncludedTypeCount => _includedTypeCount;
 
         public string StatusText
         {
@@ -43,10 +58,28 @@ namespace Launcher
             }
         }
 
+        public string SelectionSummaryText
+        {
+            get => _selectionSummaryText;
+            private set
+            {
+                if (_selectionSummaryText != value)
+                {
+                    _selectionSummaryText = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
         public event PropertyChangedEventHandler PropertyChanged;
 
-        public void LoadRoot(TreeCall root)
+        public void LoadRoot(TreeCall root, bool clearHistory = true)
         {
+            if (clearHistory)
+            {
+                _rootHistory.Clear();
+            }
+
             _root = root;
             _filterMask = null;
             _lastMatchCount = 0;
@@ -60,6 +93,37 @@ namespace Launcher
             }
 
             RebuildVisible();
+            RefreshSelectionStats();
+            OnPropertyChanged(nameof(CurrentRoot));
+            OnPropertyChanged(nameof(CurrentRootName));
+            OnPropertyChanged(nameof(CanNavigateBack));
+            OnPropertyChanged(nameof(TotalNodeCount));
+        }
+
+        public void ZoomInto(FlatTreeNode node)
+        {
+            if (node == null || ReferenceEquals(node.Call, _root))
+            {
+                return;
+            }
+
+            if (_root != null)
+            {
+                _rootHistory.Push(_root);
+            }
+
+            LoadRoot(node.Call, clearHistory: false);
+        }
+
+        public void NavigateBack()
+        {
+            if (_rootHistory.Count == 0)
+            {
+                return;
+            }
+
+            var previous = _rootHistory.Pop();
+            LoadRoot(previous, clearHistory: false);
         }
 
         private void BuildFlatIndex(TreeCall root)
@@ -87,7 +151,7 @@ namespace Launcher
                     _allNodes[closedIdx].SubtreeEnd = currentIndex;
                 }
 
-                var node = new FlatTreeNode(call, currentIndex, parentIndex, depth);
+                var node = new FlatTreeNode(call, currentIndex, parentIndex, depth, OnNodeIncludedChanged);
                 _allNodes.Add(node);
                 openAncestors.Push(currentIndex);
 
@@ -142,12 +206,21 @@ namespace Launcher
 
         public void SetIncludedForNodes(IEnumerable<FlatTreeNode> nodes, bool included)
         {
-            foreach (var node in nodes)
+            _suppressStatsRefresh = true;
+            try
             {
-                if (node != null)
+                foreach (var node in nodes)
                 {
-                    node.IsIncluded = included;
+                    if (node != null)
+                    {
+                        node.IsIncluded = included;
+                    }
                 }
+            }
+            finally
+            {
+                _suppressStatsRefresh = false;
+                RefreshSelectionStats();
             }
         }
 
@@ -174,19 +247,102 @@ namespace Launcher
 
         public void SetIncludedForBranches(IEnumerable<FlatTreeNode> roots, bool included)
         {
-            foreach (var root in roots)
+            _suppressStatsRefresh = true;
+            try
             {
-                if (root == null)
+                foreach (var root in roots)
                 {
-                    continue;
-                }
+                    if (root == null)
+                    {
+                        continue;
+                    }
 
-                int end = root.SubtreeEnd;
-                for (int i = root.Index; i < end; i++)
-                {
-                    _allNodes[i].IsIncluded = included;
+                    int end = root.SubtreeEnd;
+                    for (int i = root.Index; i < end; i++)
+                    {
+                        _allNodes[i].IsIncluded = included;
+                    }
                 }
             }
+            finally
+            {
+                _suppressStatsRefresh = false;
+                RefreshSelectionStats();
+            }
+        }
+
+        public void SetIncludedByMaxDepth(int maxDepth, bool adjustExpansion = true)
+        {
+            if (_allNodes.Count == 0)
+            {
+                return;
+            }
+
+            _suppressStatsRefresh = true;
+            try
+            {
+                for (int i = 0; i < _allNodes.Count; i++)
+                {
+                    var node = _allNodes[i];
+                    node.IsIncluded = !node.IsBanned && node.Depth <= maxDepth;
+                    if (adjustExpansion && node.HasChildren)
+                    {
+                        node.IsExpanded = node.Depth < maxDepth;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressStatsRefresh = false;
+                RefreshSelectionStats();
+            }
+
+            if (adjustExpansion)
+            {
+                RebuildVisible();
+            }
+        }
+
+        private void OnNodeIncludedChanged()
+        {
+            if (!_suppressStatsRefresh)
+            {
+                RefreshSelectionStats();
+            }
+        }
+
+        public void RefreshSelectionStats()
+        {
+            if (_allNodes.Count == 0)
+            {
+                _includedCallCount = 0;
+                _includedTypeCount = 0;
+                SelectionSummaryText = string.Empty;
+                OnPropertyChanged(nameof(IncludedCallCount));
+                OnPropertyChanged(nameof(IncludedTypeCount));
+                return;
+            }
+
+            int includedCalls = 0;
+            var distinctTypes = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < _allNodes.Count; i++)
+            {
+                var call = _allNodes[i].Call;
+                if (call.IsIncluded)
+                {
+                    includedCalls++;
+                    if (!string.IsNullOrEmpty(call.TypeName))
+                    {
+                        distinctTypes.Add(call.TypeName);
+                    }
+                }
+            }
+
+            _includedCallCount = includedCalls;
+            _includedTypeCount = distinctTypes.Count;
+            SelectionSummaryText = $"Diagram: {includedCalls:N0} calls, {distinctTypes.Count:N0} classes";
+            OnPropertyChanged(nameof(IncludedCallCount));
+            OnPropertyChanged(nameof(IncludedTypeCount));
         }
 
         public void SetExpandedForBranches(IEnumerable<FlatTreeNode> roots, bool expanded)

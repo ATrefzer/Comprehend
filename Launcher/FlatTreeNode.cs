@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -11,16 +12,18 @@ namespace Launcher
     /// </summary>
     public sealed class FlatTreeNode : INotifyPropertyChanged
     {
+        private readonly Action _onIncludedChanged;
         private bool _isExpanded;
         private bool _isHighlighted;
 
-        public FlatTreeNode(TreeCall call, int index, int parentIndex, int depth)
+        public FlatTreeNode(TreeCall call, int index, int parentIndex, int depth, Action onIncludedChanged = null)
         {
             Call = call;
             Index = index;
             ParentIndex = parentIndex;
             Depth = depth;
             Indent = new Thickness(depth * 16, 0, 0, 0);
+            _onIncludedChanged = onIncludedChanged;
         }
 
         public TreeCall Call { get; }
@@ -55,6 +58,7 @@ namespace Launcher
                 {
                     Call.IsIncluded = value;
                     OnPropertyChanged();
+                    _onIncludedChanged?.Invoke();
                 }
             }
         }
