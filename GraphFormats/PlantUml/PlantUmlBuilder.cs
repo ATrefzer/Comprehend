@@ -1,35 +1,41 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
 namespace GraphFormats.PlantUml
 {
     /// <summary>
-    ///     Api to build a plantuml text.
+    ///     API to build valid PlantUML sequence diagram text with strict identifier sanitization.
     /// </summary>
     public class PlantUmlBuilder : ISequenceDiagramBuilder
     {
-        private readonly HashSet<string> _aliases = new HashSet<string>();
+        private static readonly HashSet<string> ReservedKeywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "participant", "boundary", "control", "entity", "database", "collections", "queue",
+            "activate", "deactivate", "destroy", "create", "return",
+            "alt", "else", "opt", "loop", "par", "break", "critical", "group", "box", "end",
+            "note", "ref", "autonumber", "newpage", "title", "legend", "header", "footer",
+            "skinparam", "hide", "show", "as", "of", "over", "left", "right"
+        };
+
+        private readonly HashSet<string> _usedAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Dictionary<string, string>> _categories = new Dictionary<string, Dictionary<string, string>>();
 
-        // SourceType, TargetType, Method
+        // Ordered sequence operations (edges, activations, deactivations, object creations)
         private readonly List<Edge> _orderedEdge = new List<Edge>();
         private readonly bool _simplify;
-
         private readonly string _title;
-
         private readonly Dictionary<string, string> _typeToAlias = new Dictionary<string, string>();
 
         public PlantUmlBuilder(string title, bool simplify)
         {
             _simplify = simplify;
-            _title = title ?? "_title";
+            _title = SanitizeIdentifier(title, "Diagram");
         }
-
 
         public void AddEdge(IFunctionPresentation sourceNode, IFunctionPresentation targetNode)
         {
-            // A node is a function that calls another function!
             var edge = CreateEdge(sourceNode, targetNode);
             if (edge == null)
             {
@@ -48,40 +54,26 @@ namespace GraphFormats.PlantUml
                 _categories.Add(category, properties);
             }
 
-            if (!properties.ContainsKey(property))
-            {
-                properties.Add(property, value);
-            }
-            else
-            {
-                properties[property] = value;
-            }
+            properties[property] = value;
         }
 
         public void Activate(IFunctionPresentation targetNode)
         {
-            // Activate a target
-            var edge = CreateActivation(targetNode);
-            _orderedEdge.Add(edge);
+            _orderedEdge.Add(CreateActivation(targetNode));
         }
 
         public void NewObject(IFunctionPresentation targetNode)
         {
-            // Activate a target
-            var edge = CreateNewObject(targetNode);
-            _orderedEdge.Add(edge);
+            _orderedEdge.Add(CreateNewObject(targetNode));
         }
 
         public void Deactivate(IFunctionPresentation sourceNode)
         {
-            // Deactivate the source
-            var edge = CreateDeactivation(sourceNode);
-            _orderedEdge.Add(edge);
+            _orderedEdge.Add(CreateDeactivation(sourceNode));
         }
 
         public void AddEdge(IFunctionPresentation sourceNode, IFunctionPresentation targetNode, string category)
         {
-            // A node is a function that calls another function!
             var edge = CreateEdge(sourceNode, targetNode);
             if (edge == null)
             {
@@ -95,166 +87,269 @@ namespace GraphFormats.PlantUml
         public string Build()
         {
             var writer = new StringBuilder();
+            writer.AppendLine($"@startuml {_title}");
+            writer.AppendLine("!theme plain");
+            writer.AppendLine("hide footbox");
+
+            if (_orderedEdge.Any())
             {
-                writer.AppendLine($"@startuml {_title}");
-                writer.AppendLine("!theme plain");
-                writer.AppendLine("hide footbox");
-
-                if (_orderedEdge.Any())
+                foreach (var edge in _orderedEdge)
                 {
-                    foreach (var edge in _orderedEdge)
+                    if (edge.IsActivation)
                     {
-                        if (edge.IsActivation)
+                        if (!string.IsNullOrEmpty(edge.TargetType))
                         {
-                            if (edge.TargetType != null)
-                            {
-                                writer.AppendLine($"activate {MapTypeToAlias(edge.TargetType)}");
-                            }
-
-                            continue;
+                            writer.AppendLine($"activate {edge.TargetType}");
                         }
 
-                        if (edge.IsDeactivation)
-                        {
-                            if (edge.SourceType != null)
-                            {
-                                writer.AppendLine($"deactivate {MapTypeToAlias(edge.SourceType)}");
-                            }
+                        continue;
+                    }
 
-                            continue;
+                    if (edge.IsDeactivation)
+                    {
+                        if (!string.IsNullOrEmpty(edge.SourceType))
+                        {
+                            writer.AppendLine($"deactivate {edge.SourceType}");
                         }
 
-                        if (edge.IsCreation)
+                        continue;
+                    }
+
+                    if (edge.IsCreation)
+                    {
+                        if (!string.IsNullOrEmpty(edge.TargetType))
                         {
-                            writer.AppendLine("create " + MapTypeToAlias(edge.TargetType));
+                            writer.AppendLine($"create {edge.TargetType}");
+                        }
+                    }
+                    else
+                    {
+                        if (string.IsNullOrEmpty(edge.Color))
+                        {
+                            writer.AppendLine($"{edge.SourceType} -> {edge.TargetType} : {edge.TargetFunction}");
                         }
                         else
                         {
-                            if (string.IsNullOrEmpty(edge.Color))
-                            {
-                                writer.AppendLine(
-                                    $"{MapTypeToAlias(edge.SourceType)} -> {MapTypeToAlias(edge.TargetType)} : {CleanUpInvalidChars(edge.TargetFunction)}");
-                            }
-                            else
-                            {
-                                writer.AppendLine(
-                                    $"{MapTypeToAlias(edge.SourceType)} -[{edge.Color}]-> {MapTypeToAlias(edge.TargetType)} : {CleanUpInvalidChars(edge.TargetFunction)}");
-                            }
+                            writer.AppendLine($"{edge.SourceType} -[{edge.Color}]-> {edge.TargetType} : {edge.TargetFunction}");
                         }
                     }
-
-                    //participant p #lightblue
-
-                    writer.AppendLine("@enduml");
                 }
 
-                return writer.ToString();
+                writer.AppendLine("@enduml");
             }
+
+            return writer.ToString();
         }
 
         private string FindProperty(string category, string property)
         {
-            if (_categories == null)
+            if (_categories != null &&
+                _categories.TryGetValue(category, out var properties) &&
+                properties.TryGetValue(property, out var value))
             {
-                return null;
-            }
-
-            if (_categories.TryGetValue(category, out var properties))
-            {
-                if (properties.TryGetValue(property, out var value))
-                {
-                    return value;
-                }
+                return value;
             }
 
             return null;
         }
 
-
         private Edge CreateDeactivation(IFunctionPresentation sourceNode)
         {
-            // After source called the last function we deactivate it.
-
-            var edge = new Edge();
-            edge.SourceType = MapTypeToAlias(sourceNode.TypeName);
-            edge.IsDeactivation = true;
-            return edge;
+            return new Edge
+            {
+                SourceType = MapTypeToAlias(sourceNode?.TypeName),
+                IsDeactivation = true
+            };
         }
 
         private Edge CreateActivation(IFunctionPresentation targetNode)
         {
-            var edge = new Edge();
-            edge.TargetType = MapTypeToAlias(targetNode.TypeName);
-            edge.IsActivation = true;
-            return edge;
+            return new Edge
+            {
+                TargetType = MapTypeToAlias(targetNode?.TypeName),
+                IsActivation = true
+            };
         }
 
         private Edge CreateNewObject(IFunctionPresentation targetNode)
         {
-            var edge = new Edge();
-            edge.TargetType = MapTypeToAlias(targetNode.TypeName);
-            edge.IsCreation = true;
-            return edge;
+            return new Edge
+            {
+                TargetType = MapTypeToAlias(targetNode?.TypeName),
+                IsCreation = true
+            };
         }
 
         private Edge CreateEdge(IFunctionPresentation sourceNode, IFunctionPresentation targetNode)
         {
-            var edge = new Edge();
-            edge.SourceType = MapTypeToAlias(sourceNode.TypeName);
-            edge.TargetType = MapTypeToAlias(targetNode.TypeName);
-            edge.TargetFunction = CleanUpInvalidChars(targetNode.Function);
-            return edge;
+            return new Edge
+            {
+                SourceType = MapTypeToAlias(sourceNode?.TypeName),
+                TargetType = MapTypeToAlias(targetNode?.TypeName),
+                TargetFunction = SanitizeMessage(targetNode?.Function)
+            };
         }
 
-        /// <summary>
-        ///     Get rid of namespaces to draw a more compact diagram.
-        ///     If a this causes a conflict with another alias the original
-        ///     type name is returned (cleaned)
-        /// </summary>
-        private string TryStripNamespace(string typeName)
+        private string MapTypeToAlias(string rawType)
         {
-            var alias = typeName;
-
-            var lastDot = typeName.LastIndexOf('.');
-            if (lastDot >= 0)
+            var key = string.IsNullOrWhiteSpace(rawType) ? string.Empty : rawType;
+            if (_typeToAlias.TryGetValue(key, out var existing))
             {
-                alias = typeName.Substring(lastDot + 1);
-                if (!_aliases.Add(alias))
+                return existing;
+            }
+
+            var sanitizedFull = SanitizeIdentifier(key, "Global");
+            string candidate = sanitizedFull;
+
+            if (_simplify)
+            {
+                var lastDot = sanitizedFull.LastIndexOf('.');
+                if (lastDot >= 0 && lastDot < sanitizedFull.Length - 1)
                 {
-                    // Someone already uses this alias, cant simplify
-                    alias = typeName;
+                    var shortName = SanitizeIdentifier(sanitizedFull.Substring(lastDot + 1), "Global");
+                    if (!_usedAliases.Contains(shortName))
+                    {
+                        candidate = shortName;
+                    }
                 }
             }
 
-            return alias;
+            // Guarantee uniqueness if two distinct raw types sanitize to the same identifier
+            string uniqueAlias = candidate;
+            int suffix = 2;
+            while (!_usedAliases.Add(uniqueAlias))
+            {
+                uniqueAlias = $"{candidate}_{suffix++}";
+            }
+
+            _typeToAlias[key] = uniqueAlias;
+            return uniqueAlias;
         }
 
-        private string MapTypeToAlias(string type)
+        /// <summary>
+        ///     Sanitizes any .NET / C++/CLI type name into a strict PlantUML participant identifier:
+        ///     only ASCII letters, digits, '_', and single internal '.'; non-empty; never starts with a digit;
+        ///     never collides with reserved PlantUML keywords.
+        /// </summary>
+        public static string SanitizeIdentifier(string input, string fallback = "Global")
         {
-            if (!_typeToAlias.ContainsKey(type))
+            if (string.IsNullOrWhiteSpace(input))
             {
-                if (_simplify)
+                return fallback;
+            }
+
+            var sb = new StringBuilder(input.Length);
+            bool lastWasUnderscore = false;
+            bool lastWasDot = false;
+
+            for (int i = 0; i < input.Length; i++)
+            {
+                char c = input[i];
+                bool isAsciiLetter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+                bool isAsciiDigit = c >= '0' && c <= '9';
+
+                if (isAsciiLetter || isAsciiDigit)
                 {
-                    _typeToAlias[type] = TryStripNamespace(CleanUpInvalidChars(type));
+                    sb.Append(c);
+                    lastWasUnderscore = false;
+                    lastWasDot = false;
+                }
+                else if (c == '.')
+                {
+                    // Allow single internal dots (namespace separators), avoid leading/consecutive dots
+                    if (sb.Length > 0 && !lastWasDot)
+                    {
+                        sb.Append('.');
+                        lastWasDot = true;
+                        lastWasUnderscore = false;
+                    }
                 }
                 else
                 {
-                    _typeToAlias[type] = CleanUpInvalidChars(type);
+                    // Replace ::, ^, spaces, <, >, `, -, +, *, &, [, ], (, ), etc. with a single '_'
+                    if (!lastWasUnderscore)
+                    {
+                        sb.Append('_');
+                        lastWasUnderscore = true;
+                        lastWasDot = false;
+                    }
                 }
             }
 
-            return _typeToAlias[type];
+            // Trim trailing dots or trailing underscores (when a stem exists)
+            while (sb.Length > 0 && sb[sb.Length - 1] == '.')
+            {
+                sb.Length--;
+            }
+            if (sb.Length > 1 && sb[sb.Length - 1] == '_')
+            {
+                sb.Length--;
+            }
+
+            // Check if only underscores/dots remain
+            bool hasAlnum = false;
+            for (int i = 0; i < sb.Length; i++)
+            {
+                char c = sb[i];
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                {
+                    hasAlnum = true;
+                    break;
+                }
+            }
+
+            if (!hasAlnum)
+            {
+                return fallback;
+            }
+
+            string result = sb.ToString();
+
+            if (result[0] >= '0' && result[0] <= '9')
+            {
+                result = "_" + result;
+            }
+
+            if (ReservedKeywords.Contains(result))
+            {
+                result = "_" + result;
+            }
+
+            return result;
         }
 
         /// <summary>
-        ///     Plantuml does not accept all characters in type or function names
+        ///     Sanitizes a method name used as a PlantUML message label (after ':').
+        ///     Strips newlines and characters that trigger PlantUML Creole/HTML tag parsing.
         /// </summary>
-        private string CleanUpInvalidChars(string input)
+        public static string SanitizeMessage(string input)
         {
-            var clean = input.Replace('`', '_').Replace('<', '_').Replace('>', '_').Replace('-', '_');
-            return clean;
-        }
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return "unknown";
+            }
 
+            var sb = new StringBuilder(input.Length);
+            for (int i = 0; i < input.Length; i++)
+            {
+                char c = input[i];
+                if (c == '\r' || c == '\n' || c == '\t')
+                {
+                    sb.Append(' ');
+                }
+                else if (c == '`' || c == '<' || c == '>' || c == '\\')
+                {
+                    sb.Append('_');
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+
+            var clean = sb.ToString().Replace("->", "_").Replace("<-", "_").Trim();
+            return string.IsNullOrEmpty(clean) ? "unknown" : clean;
+        }
 
         private class Edge
         {

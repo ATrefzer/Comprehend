@@ -42,47 +42,75 @@ namespace Launcher.Models
 
         public TreeCall Clone(bool removeBannedBranches)
         {
-            var clone = new TreeCall(Info);
-            Clone(this, clone);
+            var rootClone = new TreeCall(Info) { IsIncluded = IsIncluded };
+
+            // Iterative clone (immune to StackOverflowException on deeply recursive traces)
+            var stack = new Stack<(TreeCall Original, TreeCall Clone)>();
+            stack.Push((this, rootClone));
+
+            while (stack.Count > 0)
+            {
+                var (original, clone) = stack.Pop();
+                if (!original.HasChildren)
+                {
+                    continue;
+                }
+
+                var origChildren = original._children;
+                var clonedChildren = new List<TreeCall>(origChildren.Count);
+                clone._children = clonedChildren;
+
+                for (int i = 0; i < origChildren.Count; i++)
+                {
+                    var child = origChildren[i];
+                    var childClone = new TreeCall(child.Info) { IsIncluded = child.IsIncluded };
+                    clonedChildren.Add(childClone);
+                    if (child.HasChildren)
+                    {
+                        stack.Push((child, childClone));
+                    }
+                }
+            }
+
             if (removeBannedBranches)
             {
-                RemoveBannedBranches(clone);
+                RemoveBannedBranches(rootClone);
             }
 
-            return clone;
-        }
-
-        private static void Clone(TreeCall original, TreeCall clone)
-        {
-            if (!original.HasChildren)
-            {
-                return;
-            }
-
-            clone._children = new List<TreeCall>(original._children.Count);
-            foreach (var child in original._children)
-            {
-                var newChild = new TreeCall(child.Info);
-                clone._children.Add(newChild);
-                Clone(child, newChild);
-            }
+            return rootClone;
         }
 
         private static void RemoveBannedBranches(TreeCall root)
         {
-            if (!root.HasChildren)
+            // Iterative post-order traversal
+            var visitStack = new Stack<TreeCall>();
+            var postOrder = new Stack<TreeCall>();
+            visitStack.Push(root);
+
+            while (visitStack.Count > 0)
             {
-                return;
+                var current = visitStack.Pop();
+                if (!current.HasChildren)
+                {
+                    continue;
+                }
+
+                postOrder.Push(current);
+                var children = current._children;
+                for (int i = 0; i < children.Count; i++)
+                {
+                    if (children[i].HasChildren)
+                    {
+                        visitStack.Push(children[i]);
+                    }
+                }
             }
 
-            foreach (var child in root._children)
+            while (postOrder.Count > 0)
             {
-                RemoveBannedBranches(child);
+                var node = postOrder.Pop();
+                node._children.RemoveAll(call => call.IsBanned && !call.HasChildren);
             }
-
-            // Remove all banned children without further children
-            // If root is banned itself and all children are removed we get rid of it in the next level.
-            root._children.RemoveAll(call => call.IsBanned && !call.HasChildren);
         }
 
         private class Actor : TreeCall

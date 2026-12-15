@@ -26,7 +26,7 @@ namespace Launcher
         private string _outputDirectory;
 
         private bool _isProfilingEnabled;
-        private bool _isX64;
+        private bool _isX64 = true;
 
         public ProfilerViewModel()
         {
@@ -141,23 +141,51 @@ namespace Launcher
 
         private async void ExecuteRunTarget()
         {
+            if (string.IsNullOrWhiteSpace(Target) || !File.Exists(Target))
+            {
+                System.Windows.MessageBox.Show("Please select an existing target executable.", "Launch failed");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(OutputDirectory) || !Directory.Exists(OutputDirectory))
+            {
+                System.Windows.MessageBox.Show("Please select an existing output directory.", "Launch failed");
+                return;
+            }
+
             IsRunning = true;
-            if (File.Exists(Target) && Directory.Exists(OutputDirectory))
+            try
             {
                 await StartAsync();
             }
-
-            IsRunning = false;
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(ex.Message, "Launch failed");
+            }
+            finally
+            {
+                IsRunning = false;
+            }
         }
 
         private async Task StartAsync()
         {
             var directory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
 
-            await Process.StartAsync(Target, directory, OutputDirectory, IsX64);
+            var result = await Process.StartAsync(Target, directory, OutputDirectory, IsX64);
 
             // Update trace list
             AvailableTracesChanged?.Invoke(this, new TracesArg { Path = OutputDirectory });
+
+            if (result.ExitCode != 0)
+            {
+                var details = string.IsNullOrWhiteSpace(result.StandardError)
+                    ? string.Empty
+                    : $"\n\nStderr:\n{result.StandardError.Trim()}";
+                System.Windows.MessageBox.Show(
+                    $"Target exited with code 0x{result.ExitCode:X8} ({result.ExitCode}).{details}",
+                    "Target process exited with error");
+            }
         }
 
         private void ExecuteSelectTarget()

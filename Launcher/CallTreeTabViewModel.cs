@@ -121,7 +121,7 @@ namespace Launcher
 
                 // Open explorer view with all traces
                 var vm = new CallTreeExplorerViewModel();
-                vm.Roots.Add(new TreeCallViewModel(funcCall));
+                vm.LoadRoot(funcCall);
                 var view = new CallTreeExplorerView();
                 view.ExportAction = Export;
                 view.DataContext = vm;

@@ -6,78 +6,172 @@
         xmlns:local="clr-namespace:Launcher"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=local:CallTreeExplorerViewModel, IsDesignTimeCreatable=True}"
-        Title="CallTreeExplorerView" Height="450" Width="800">
-
+        Title="CallTreeExplorerView" Height="550" Width="900">
 
     <Window.Resources>
         <ResourceDictionary>
-            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+            <!-- Flat chevron expander button styled like a native tree expander -->
+            <Style x:Key="TreeExpanderToggleStyle" TargetType="{x:Type ToggleButton}">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Width" Value="16" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type ToggleButton}">
+                            <Border Background="Transparent" Width="16" Height="16">
+                                <Path x:Name="Chevron"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Fill="#FF555555"
+                                      Data="M 0 0 L 5 4 L 0 8 Z" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Chevron" Property="Data" Value="M 0 1 L 8 1 L 4 6 Z" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Chevron" Property="Fill" Value="#FF111111" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
-        
     </Window.Resources>
-    <Grid>
 
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <DockPanel Grid.Row="0" ToolTip="Empty string = make all visible and clear highlighting. '!' = make all visible but keep highlighting">
-            <Button Margin="2" Height="22" Width="50" DockPanel.Dock="Right" Command="{Binding SearchCommand}" CommandParameter="{Binding ElementName=Search, Path=Text}">Search</Button>
-            <TextBox Margin="2" DockPanel.Dock="Left" x:Name="Search" Background="LightYellow" KeyDown="Search_OnKeyDown"/>
+        <!-- Search Bar -->
+        <DockPanel Grid.Row="0"
+                   Margin="2"
+                   ToolTip="Empty string = show all and clear highlighting. '!' = show all but keep highlighting. Esc = clear.">
+            <Button Margin="2 0 0 0"
+                    Height="24"
+                    Width="26"
+                    DockPanel.Dock="Right"
+                    ToolTip="Clear search"
+                    Click="ClearSearch_OnClick">✕</Button>
+            <Button Margin="2 0 0 0"
+                    Height="24"
+                    Width="60"
+                    DockPanel.Dock="Right"
+                    Command="{Binding SearchCommand}"
+                    CommandParameter="{Binding ElementName=Search, Path=Text}">Search</Button>
+            <TextBox x:Name="Search"
+                     Height="24"
+                     VerticalContentAlignment="Center"
+                     Background="LightYellow"
+                     KeyDown="Search_OnKeyDown" />
         </DockPanel>
 
-        <TreeView ItemsSource="{Binding Roots}" Grid.Row="1">
+        <!-- Virtualized Flat-List Tree with Multi-Select -->
+        <ListView x:Name="TreeListView"
+                  Grid.Row="1"
+                  ItemsSource="{Binding VisibleItems}"
+                  SelectionMode="Extended"
+                  BorderThickness="0 1 0 1"
+                  VirtualizingPanel.IsVirtualizing="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  VirtualizingPanel.ScrollUnit="Pixel"
+                  ScrollViewer.CanContentScroll="True"
+                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                  PreviewKeyDown="TreeListView_OnPreviewKeyDown"
+                  MouseDoubleClick="TreeListView_OnMouseDoubleClick">
 
-            <TreeView.ItemContainerStyle>
-                <!-- 
-    This Style binds a TreeViewItem to a FunctionCallViewModel. 
-    -->
-                <Style TargetType="{x:Type TreeViewItem}">
-                    <Setter Property="Visibility" Value="{Binding IsVisible, Mode=TwoWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                    <Setter Property="FontWeight" Value="Normal" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
-                            <Setter Property="FontWeight" Value="Bold" />
-                        </DataTrigger>
-                    </Style.Triggers>
+            <ListView.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Export" Click="MenuItem_OnExport" />
+                    <MenuItem Header="Export simplified" Click="MenuItem_OnExportSimplified" />
+                    <Separator />
+                    <MenuItem Header="Include selected" Click="MenuItem_OnIncludeSelected" />
+                    <MenuItem Header="Exclude selected" Click="MenuItem_OnExcludeSelected" />
+                    <MenuItem Header="Select branch(es)" Click="MenuItem_OnSelectBranch" />
+                    <MenuItem Header="Deselect branch(es)" Click="MenuItem_OnDeselectBranch" />
+                    <Separator />
+                    <MenuItem Header="Unfold branch(es)" Click="MenuItem_OnUnfold" />
+                    <MenuItem Header="Collapse branch(es)" Click="MenuItem_OnCollapse" />
+                    <Separator />
+                    <MenuItem Header="Remove all banned branches" Click="MenuItem_OnRemoveAllBannedBranches" />
+                </ContextMenu>
+            </ListView.ContextMenu>
+
+            <ListView.ItemContainerStyle>
+                <Style TargetType="{x:Type ListViewItem}">
+                    <Setter Property="HorizontalContentAlignment" Value="Left" />
+                    <Setter Property="Padding" Value="2 1" />
+                    <Setter Property="Margin" Value="0" />
+                    <Setter Property="BorderThickness" Value="0" />
                 </Style>
-            </TreeView.ItemContainerStyle>
+            </ListView.ItemContainerStyle>
 
-       
+            <ListView.ItemTemplate>
+                <DataTemplate DataType="{x:Type local:FlatTreeNode}">
+                    <StackPanel Orientation="Horizontal" Margin="{Binding Indent}">
+                        <ToggleButton IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                                      Click="Expander_OnClick">
+                            <ToggleButton.Style>
+                                <Style TargetType="{x:Type ToggleButton}" BasedOn="{StaticResource TreeExpanderToggleStyle}">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasChildren}" Value="False">
+                                            <Setter Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ToggleButton.Style>
+                        </ToggleButton>
 
-            <TreeView.Resources>
-                <HierarchicalDataTemplate DataType="{x:Type local:TreeCallViewModel}" ItemsSource="{Binding Children}">
+                        <CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay}"
+                                  Focusable="False"
+                                  VerticalAlignment="Center"
+                                  Margin="2 0 4 0" />
 
-                    <StackPanel Orientation="Horizontal">
-
-                        <StackPanel.ContextMenu>
-                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                <MenuItem Header="Export"  Click="MenuItem_OnExport"/>
-                                <MenuItem Header="Export simplified"  Click="MenuItem_OnExportSimplified"/>
-                                <MenuItem Header="Deselect branch"  Click="MenuItem_OnClickDeselectBranch"/>
-                                <MenuItem Header="Unfold branch"  Click="MenuItem_OnClickUnfold"/>
-                                <MenuItem Header="Remove all banned branches"  Click="MenuItem_OnClickRemoveAllBannedBranches"/>
-                            </ContextMenu>
-                        </StackPanel.ContextMenu>
-
-                        <CheckBox IsChecked="{Binding IsIncluded}" Margin="0 0 2 0"/>
-                        <TextBlock Text="{Binding Name}" >
-
+                        <TextBlock Text="{Binding Name}"
+                                   VerticalAlignment="Center"
+                                   Padding="2 0">
                             <TextBlock.Style>
                                 <Style TargetType="{x:Type TextBlock}">
+                                    <Setter Property="FontWeight" Value="Normal" />
+                                    <Setter Property="Foreground" Value="Black" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsRecursion}" Value="true" >
-                                            <Setter Property="Foreground" Value="DarkRed"/>
+                                        <DataTrigger Binding="{Binding IsBanned}" Value="True">
+                                            <Setter Property="Foreground" Value="#FF777777" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsRecursive}" Value="True">
+                                            <Setter Property="Foreground" Value="DarkRed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                            <Setter Property="FontWeight" Value="Bold" />
+                                            <Setter Property="Background" Value="#FFFDF0A6" />
+                                            <Setter Property="Foreground" Value="Black" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
                     </StackPanel>
-                </HierarchicalDataTemplate>
-            </TreeView.Resources>
-        </TreeView>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <!-- Status Bar -->
+        <DockPanel Grid.Row="2" Margin="4 2">
+            <TextBlock DockPanel.Dock="Right"
+                       Foreground="Gray"
+                       FontSize="11"
+                       Text="Space: toggle check | Left/Right: collapse/expand | Ctrl/Shift: multi-select" />
+            <TextBlock DockPanel.Dock="Left"
+                       FontSize="11"
+                       Text="{Binding StatusText}" />
+        </DockPanel>
     </Grid>
 </Window>

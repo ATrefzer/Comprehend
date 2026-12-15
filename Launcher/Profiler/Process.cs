@@ -5,52 +5,82 @@ using System.Threading.Tasks;
 
 namespace Launcher.Profiler
 {
+    internal sealed class ProcessRunResult
+    {
+        public int ExitCode { get; init; }
+        public string StandardError { get; init; }
+    }
+
     internal class Process
     {
-        public static Task StartAsync(string target, string profilerDirectory, string outputDirectory, bool isX64)
+        private const string ProfilerClsid = "{7E981B79-6303-483F-A372-8169B1073A0F}";
+
+        public static Task<ProcessRunResult> StartAsync(string target, string profilerDirectory, string outputDirectory, bool isX64)
         {
-            // Select correct profiler dll.
-            string profilerDll;
-            if (isX64)
-            {
-                profilerDll = Path.Combine(profilerDirectory, "MiniProfiler_x64.dll");
-            }
-            else
-            {
-                profilerDll = Path.Combine(profilerDirectory, "MiniProfiler_x86.dll");
-            }
+            var profilerX64 = Path.Combine(profilerDirectory, "MiniProfiler_x64.dll");
+            var profilerX86 = Path.Combine(profilerDirectory, "MiniProfiler_x86.dll");
+            var selectedDll = isX64 ? profilerX64 : profilerX86;
 
-            Debug.Assert(File.Exists(profilerDll));
-
-            // .NET 4.xx
-            // Setup environment variables passed to the profiled process
-            Environment.SetEnvironmentVariable("MINI_PROFILER_OUT_DIR", outputDirectory);
+            if (!File.Exists(selectedDll))
+            {
+                throw new FileNotFoundException($"Profiler DLL not found: {selectedDll}", selectedDll);
+            }
 
             var profilerFilterFile = Path.Combine(profilerDirectory, "profiler_filters.txt");
             if (!File.Exists(profilerFilterFile))
             {
                 profilerFilterFile = Path.Combine(profilerDirectory, "filters.txt");
             }
-            Environment.SetEnvironmentVariable("MINI_PROFILER_FILTER_FILE", File.Exists(profilerFilterFile) ? profilerFilterFile : null);
 
-            Environment.SetEnvironmentVariable("COR_PROFILER", "{7E981B79-6303-483F-A372-8169B1073A0F}");
-            Environment.SetEnvironmentVariable("COR_ENABLE_PROFILING", "1");
-            // The COM object is not registered. Instead, it is sufficient to pass the file path to the profiler dll.
-            Environment.SetEnvironmentVariable("COR_PROFILER_PATH", profilerDll);
+            var psi = new ProcessStartInfo
+            {
+                FileName = target,
+                WorkingDirectory = Path.GetDirectoryName(target) ?? profilerDirectory,
+                UseShellExecute = false,
+                RedirectStandardError = true
+            };
 
-            // .NET6 and above
-            Environment.SetEnvironmentVariable("CORECLR_PROFILER_PATH", profilerDll);
-            Environment.SetEnvironmentVariable("CORECLR_PROFILER", "{7E981B79-6303-483F-A372-8169B1073A0F}");
-            Environment.SetEnvironmentVariable("CORECLR_ENABLE_PROFILING", "1");
-            Environment.SetEnvironmentVariable("DD_PROFILING_ENABLED", "1");
+            // Profiler configuration passed cleanly to the child process only
+            psi.Environment["MINI_PROFILER_OUT_DIR"] = outputDirectory;
+            if (File.Exists(profilerFilterFile))
+            {
+                psi.Environment["MINI_PROFILER_FILTER_FILE"] = profilerFilterFile;
+            }
+            else
+            {
+                psi.Environment.Remove("MINI_PROFILER_FILTER_FILE");
+            }
 
+            // .NET Framework 4.x
+            psi.Environment["COR_PROFILER"] = ProfilerClsid;
+            psi.Environment["COR_ENABLE_PROFILING"] = "1";
+            psi.Environment["COR_PROFILER_PATH"] = selectedDll;
+            if (File.Exists(profilerX64)) psi.Environment["COR_PROFILER_PATH_64"] = profilerX64;
+            if (File.Exists(profilerX86)) psi.Environment["COR_PROFILER_PATH_32"] = profilerX86;
 
-            // Start child process and inherit environment variables
+            // .NET 6 / 8 / 10+
+            psi.Environment["CORECLR_PROFILER"] = ProfilerClsid;
+            psi.Environment["CORECLR_ENABLE_PROFILING"] = "1";
+            psi.Environment["CORECLR_PROFILER_PATH"] = selectedDll;
+            if (File.Exists(profilerX64)) psi.Environment["CORECLR_PROFILER_PATH_64"] = profilerX64;
+            if (File.Exists(profilerX86)) psi.Environment["CORECLR_PROFILER_PATH_32"] = profilerX86;
+
             return Task.Run(() =>
-                            {
-                                var process = System.Diagnostics.Process.Start(target);
-                                process?.WaitForExit();
-                            });
+            {
+                using var process = System.Diagnostics.Process.Start(psi);
+                if (process == null)
+                {
+                    throw new InvalidOperationException($"Failed to start process: {target}");
+                }
+
+                string stderr = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+                return new ProcessRunResult
+                {
+                    ExitCode = process.ExitCode,
+                    StandardError = stderr
+                };
+            });
         }
     }
 }

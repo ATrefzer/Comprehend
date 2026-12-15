@@ -14,19 +14,34 @@
             IsPublic = isPublic;
             IsBanned = isBanned;
 
-            var lastDot = fullName.LastIndexOf('.');
-            Function = fullName.Substring(lastDot + 1).Trim('.');
-
             var bang = fullName.IndexOf('!');
+            var lastDot = fullName.LastIndexOf('.');
+
             if (bang >= 0)
             {
                 Module = fullName.Substring(0, bang).Trim('.');
-                TypeName = fullName.Substring(bang + 1, lastDot - bang - 1).Trim('.');
+                if (lastDot > bang)
+                {
+                    TypeName = fullName.Substring(bang + 1, lastDot - bang - 1).Trim('.');
+                    Function = fullName.Substring(lastDot + 1).Trim('.');
+                }
+                else
+                {
+                    TypeName = string.Empty;
+                    Function = fullName.Substring(bang + 1).Trim('.');
+                }
+            }
+            else if (lastDot >= 0)
+            {
+                Module = "unknown";
+                TypeName = fullName.Substring(0, lastDot).Trim('.');
+                Function = fullName.Substring(lastDot + 1).Trim('.');
             }
             else
             {
                 Module = "unknown";
-                TypeName = fullName.Substring(0, lastDot).Trim('.');
+                TypeName = string.Empty;
+                Function = fullName.Trim('.');
             }
         }
 
