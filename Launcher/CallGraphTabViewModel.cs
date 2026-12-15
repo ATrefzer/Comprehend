@@ -156,14 +156,7 @@ namespace Launcher
 
         private CallGraph ProcessProfile(IProgress progress, Profile profile)
         {
-
-            var parser = new ProfileParser(progress);
-
-            // Add filter here only for performance.
-            var eventStream = parser.ParseEventStream(profile.EventFile, _idToFunctionInfo);
-
-            var callGraph = CallGraph.FromEventStream(eventStream);
-            return callGraph;
+            return CallGraph.FromProfile(profile.EventFile, _idToFunctionInfo, progress);
         }
 
         private string GetOutputDgmlFile(Profile profile)

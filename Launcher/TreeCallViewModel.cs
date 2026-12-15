@@ -13,14 +13,14 @@ namespace Launcher
         /// <summary>
         ///     Root entry
         /// </summary>
-        public TreeCallViewModel(TreeCall call) : base(null, call.Children.Any())
+        public TreeCallViewModel(TreeCall call) : base(null, call.HasChildren)
         {
             Call = call;
             _specialNode = SpecialNode.None;
         }
 
         private TreeCallViewModel(TreeCall call, TreeCallViewModel parent, SpecialNode specialNode) : base(parent,
-            specialNode == SpecialNode.None && call.Children.Any())
+            specialNode == SpecialNode.None && call.HasChildren)
         {
             Call = call;
             _specialNode = specialNode;
@@ -49,7 +49,7 @@ namespace Launcher
 
         protected override void LoadChildren()
         {
-            if (_specialNode != SpecialNode.None)
+            if (_specialNode != SpecialNode.None || !Call.HasChildren)
             {
                 return;
             }

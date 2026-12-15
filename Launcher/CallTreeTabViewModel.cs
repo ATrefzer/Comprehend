@@ -210,17 +210,15 @@ namespace Launcher
                 return null;
             }
 
-            var parser = new ProfileParser(progress);
+            // Reuse index already parsed in GetStartFunction (avoids parsing + regex-filtering twice)
+            if (_idToFunctionInfo == null)
+            {
+                var parser = new ProfileParser(progress);
+                var preFilter = Filter.FromFile(GetFilterFilePath());
+                _idToFunctionInfo = parser.ParseIndex(profile.IndexFile, preFilter);
+            }
 
-            // Read index
-            var preFilter = Filter.FromFile(GetFilterFilePath());
-            _idToFunctionInfo = parser.ParseIndex(profile.IndexFile, preFilter);
-
-
-            // Add filter here only for performance.
-            var eventStream = parser.ParseEventStream(profile.EventFile, _idToFunctionInfo);
-
-            return CallTree.FromEventStream(eventStream, startFunction);
+            return CallTree.FromProfile(profile.EventFile, _idToFunctionInfo, startFunction, progress);
         }
 
 

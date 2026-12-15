@@ -68,9 +68,12 @@ namespace Launcher.Models
             }
 
 
-            foreach (var child in target.Children)
+            if (target.HasChildren)
             {
-                Call(target, child);
+                foreach (var child in target.Children)
+                {
+                    Call(target, child);
+                }
             }
 
 

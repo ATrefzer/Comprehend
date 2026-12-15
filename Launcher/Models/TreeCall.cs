@@ -1,25 +1,33 @@
 ﻿using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using Launcher.Profiler;
 
 namespace Launcher.Models
 {
     /// <summary>
-    ///     Adds further information to FunctionInfo derived from the stack trace like the called children
-    ///     For a call tree each time a function is called it gets a new FunctionCall instance.///
+    ///     Adds further information to FunctionInfo derived from the stack trace like the called children.
+    ///     For a call tree each time a function is called it gets a new FunctionCall instance.
     ///     This class also stores user information like the IsIncluded flag.
     /// </summary>
     [DebuggerDisplay("Func: {FullName} Banned={IsBanned}")]
     public class TreeCall : FunctionCall
     {
+        private List<TreeCall> _children;
+
         public TreeCall(FunctionInfo info) : base(info)
         {
             // By default the pre-filtered functions are not included.
             IsIncluded = !info.IsBanned;
         }
 
-        public List<TreeCall> Children { get; } = new List<TreeCall>();
+        public bool HasChildren => _children != null && _children.Count > 0;
+
+        public List<TreeCall> Children => _children ??= new List<TreeCall>();
+
+        public void AddChild(TreeCall child)
+        {
+            (_children ??= new List<TreeCall>()).Add(child);
+        }
 
         /// <summary>
         ///     Custom filtering.
@@ -44,26 +52,37 @@ namespace Launcher.Models
             return clone;
         }
 
-        private void Clone(TreeCall original, TreeCall clone)
+        private static void Clone(TreeCall original, TreeCall clone)
         {
-            foreach (var child in original.Children)
+            if (!original.HasChildren)
+            {
+                return;
+            }
+
+            clone._children = new List<TreeCall>(original._children.Count);
+            foreach (var child in original._children)
             {
                 var newChild = new TreeCall(child.Info);
-                clone.Children.Add(newChild);
+                clone._children.Add(newChild);
                 Clone(child, newChild);
             }
         }
 
-        private void RemoveBannedBranches(TreeCall root)
+        private static void RemoveBannedBranches(TreeCall root)
         {
-            foreach (var child in root.Children)
+            if (!root.HasChildren)
+            {
+                return;
+            }
+
+            foreach (var child in root._children)
             {
                 RemoveBannedBranches(child);
             }
 
             // Remove all banned children without further children
             // If root is banned itself and all children are removed we get rid of it in the next level.
-            root.Children.RemoveAll(call => call.IsBanned && call.Children.Any() is false);
+            root._children.RemoveAll(call => call.IsBanned && !call.HasChildren);
         }
 
         private class Actor : TreeCall
