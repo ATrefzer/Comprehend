@@ -57,3 +57,4 @@ Binaries/*
 !Binaries/Dependencies/
 /Launcher/bin/Debug/net8.0-windows
 /UnitTests/obj
+/MiniProfiler/MiniProfiler/x64/Release/

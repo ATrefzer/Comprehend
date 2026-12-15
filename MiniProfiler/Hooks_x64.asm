@@ -2,14 +2,26 @@
 EXTERN OnEnter:PROC
 EXTERN OnLeave:PROC
 EXTERN OnTailCall:PROC
+EXTERN g_profilingEnabled:BYTE
 
 _text SEGMENT PARA 'CODE'
 
+; ============================================================================
+; EnterNakedFunc (FunctionEnter3)
+; Fast-path checks g_profilingEnabled before touching stack or registers.
+; Slow-path saves volatile GPRs (RAX, RCX, RDX, R8-R11) and XMM0-XMM5.
+; ============================================================================
+
 ALIGN 16
 PUBLIC EnterNakedFunc
+EnterNakedFunc PROC
+    CMP BYTE PTR [g_profilingEnabled], 0
+    JNE EnterSlowPath
+    RET
+EnterNakedFunc ENDP
 
-EnterNakedFunc PROC FRAME
-
+ALIGN 16
+EnterSlowPath PROC FRAME
     PUSH RAX
     .PUSHREG RAX
     PUSH RCX
@@ -25,14 +37,34 @@ EnterNakedFunc PROC FRAME
     PUSH R11
     .PUSHREG R11
 
-    SUB RSP, 20H
-    .ALLOCSTACK 20H
+    SUB RSP, 80H
+    .ALLOCSTACK 80H
+
+    MOVAPS XMMWORD PTR [RSP+20H], XMM0
+    .SAVEXMM128 XMM0, 20H
+    MOVAPS XMMWORD PTR [RSP+30H], XMM1
+    .SAVEXMM128 XMM1, 30H
+    MOVAPS XMMWORD PTR [RSP+40H], XMM2
+    .SAVEXMM128 XMM2, 40H
+    MOVAPS XMMWORD PTR [RSP+50H], XMM3
+    .SAVEXMM128 XMM3, 50H
+    MOVAPS XMMWORD PTR [RSP+60H], XMM4
+    .SAVEXMM128 XMM4, 60H
+    MOVAPS XMMWORD PTR [RSP+70H], XMM5
+    .SAVEXMM128 XMM5, 70H
 
     .ENDPROLOG
 
     CALL OnEnter
 
-    ADD RSP, 20H
+    MOVAPS XMM5, XMMWORD PTR [RSP+70H]
+    MOVAPS XMM4, XMMWORD PTR [RSP+60H]
+    MOVAPS XMM3, XMMWORD PTR [RSP+50H]
+    MOVAPS XMM2, XMMWORD PTR [RSP+40H]
+    MOVAPS XMM1, XMMWORD PTR [RSP+30H]
+    MOVAPS XMM0, XMMWORD PTR [RSP+20H]
+
+    ADD RSP, 80H
 
     POP R11
     POP R10
@@ -43,14 +75,22 @@ EnterNakedFunc PROC FRAME
     POP RAX
 
     RET
+EnterSlowPath ENDP
 
-EnterNakedFunc ENDP
+; ============================================================================
+; LeaveNakedFunc (FunctionLeave3)
+; ============================================================================
 
 ALIGN 16
 PUBLIC LeaveNakedFunc
+LeaveNakedFunc PROC
+    CMP BYTE PTR [g_profilingEnabled], 0
+    JNE LeaveSlowPath
+    RET
+LeaveNakedFunc ENDP
 
-LeaveNakedFunc PROC FRAME
-
+ALIGN 16
+LeaveSlowPath PROC FRAME
     PUSH RAX
     .PUSHREG RAX
     PUSH RCX
@@ -66,14 +106,34 @@ LeaveNakedFunc PROC FRAME
     PUSH R11
     .PUSHREG R11
 
-    SUB RSP, 20H
-    .ALLOCSTACK 20H
+    SUB RSP, 80H
+    .ALLOCSTACK 80H
+
+    MOVAPS XMMWORD PTR [RSP+20H], XMM0
+    .SAVEXMM128 XMM0, 20H
+    MOVAPS XMMWORD PTR [RSP+30H], XMM1
+    .SAVEXMM128 XMM1, 30H
+    MOVAPS XMMWORD PTR [RSP+40H], XMM2
+    .SAVEXMM128 XMM2, 40H
+    MOVAPS XMMWORD PTR [RSP+50H], XMM3
+    .SAVEXMM128 XMM3, 50H
+    MOVAPS XMMWORD PTR [RSP+60H], XMM4
+    .SAVEXMM128 XMM4, 60H
+    MOVAPS XMMWORD PTR [RSP+70H], XMM5
+    .SAVEXMM128 XMM5, 70H
 
     .ENDPROLOG
 
     CALL OnLeave
 
-    ADD RSP, 20H
+    MOVAPS XMM5, XMMWORD PTR [RSP+70H]
+    MOVAPS XMM4, XMMWORD PTR [RSP+60H]
+    MOVAPS XMM3, XMMWORD PTR [RSP+50H]
+    MOVAPS XMM2, XMMWORD PTR [RSP+40H]
+    MOVAPS XMM1, XMMWORD PTR [RSP+30H]
+    MOVAPS XMM0, XMMWORD PTR [RSP+20H]
+
+    ADD RSP, 80H
 
     POP R11
     POP R10
@@ -84,14 +144,22 @@ LeaveNakedFunc PROC FRAME
     POP RAX
 
     RET
+LeaveSlowPath ENDP
 
-LeaveNakedFunc ENDP
+; ============================================================================
+; TailCallNakedFunc (FunctionTailcall3)
+; ============================================================================
 
 ALIGN 16
 PUBLIC TailCallNakedFunc
+TailCallNakedFunc PROC
+    CMP BYTE PTR [g_profilingEnabled], 0
+    JNE TailCallSlowPath
+    RET
+TailCallNakedFunc ENDP
 
-TailCallNakedFunc PROC FRAME
-
+ALIGN 16
+TailCallSlowPath PROC FRAME
     PUSH RAX
     .PUSHREG RAX
     PUSH RCX
@@ -107,14 +175,34 @@ TailCallNakedFunc PROC FRAME
     PUSH R11
     .PUSHREG R11
 
-    SUB RSP, 20H
-    .ALLOCSTACK 20H
+    SUB RSP, 80H
+    .ALLOCSTACK 80H
+
+    MOVAPS XMMWORD PTR [RSP+20H], XMM0
+    .SAVEXMM128 XMM0, 20H
+    MOVAPS XMMWORD PTR [RSP+30H], XMM1
+    .SAVEXMM128 XMM1, 30H
+    MOVAPS XMMWORD PTR [RSP+40H], XMM2
+    .SAVEXMM128 XMM2, 40H
+    MOVAPS XMMWORD PTR [RSP+50H], XMM3
+    .SAVEXMM128 XMM3, 50H
+    MOVAPS XMMWORD PTR [RSP+60H], XMM4
+    .SAVEXMM128 XMM4, 60H
+    MOVAPS XMMWORD PTR [RSP+70H], XMM5
+    .SAVEXMM128 XMM5, 70H
 
     .ENDPROLOG
 
     CALL OnTailCall
 
-    ADD RSP, 20H
+    MOVAPS XMM5, XMMWORD PTR [RSP+70H]
+    MOVAPS XMM4, XMMWORD PTR [RSP+60H]
+    MOVAPS XMM3, XMMWORD PTR [RSP+50H]
+    MOVAPS XMM2, XMMWORD PTR [RSP+40H]
+    MOVAPS XMM1, XMMWORD PTR [RSP+30H]
+    MOVAPS XMM0, XMMWORD PTR [RSP+20H]
+
+    ADD RSP, 80H
 
     POP R11
     POP R10
@@ -125,10 +213,8 @@ TailCallNakedFunc PROC FRAME
     POP RAX
 
     RET
-
-TailCallNakedFunc ENDP
+TailCallSlowPath ENDP
 
 _text ENDS
 
 END
-

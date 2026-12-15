@@ -7,7 +7,7 @@
 #include "cor.h"
 #include "corprof.h"
 #include "ProfilerApi.h"
-#include "Common/BinaryWriter.h"
+#include "FunctionFilter.h"
 #include <thread>
 
 
@@ -17,7 +17,7 @@ private:
 
 	LONG _referenceCounter;
 	ProfilerApi* _api;
-	CppEssentials::BinaryWriter* _writer;
+	FunctionFilter _filter;
 	std::wstring _module;
 	std::wstring _outputDirectory;
 

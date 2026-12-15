@@ -7,7 +7,6 @@
 #include "Common/TextFileWriter.h"
 #include "ProfilerApi.h"
 #include "ProfileWriter.h"
-#include "Common/BinaryWriter.h"
 #include "Common/Encodings.h"
 #include "Common/Environment.h"
 #include "Common/FilePath.h"
@@ -26,33 +25,43 @@
 
 UINT_PTR __stdcall FunctionIDMapperFunc(FunctionID funcId, void* clientData, BOOL* pbHookFunction)
 {
-	// This is called only once the funcId is created.
-	// Same function have arrive with different ids.
-	_callTrace->AddFunctionInfo(funcId);
+	// Called once per FunctionID during JIT/loading.
+	// If the function is excluded by the filter, setting *pbHookFunction = FALSE
+	// prevents the JIT from emitting any Enter/Leave/TailCall hooks at all.
+	const bool shouldHook = _callTrace->AddFunctionInfo(funcId);
+	if (pbHookFunction != nullptr)
+	{
+		*pbHookFunction = shouldHook ? TRUE : FALSE;
+	}
 	return funcId;
 }
 
 
 #ifndef _WIN64
 
-void __stdcall EnterNakedFunc(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-void __stdcall LeaveNakedFunc(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-void __stdcall TailCallNakedFunc(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-
-
-void __stdcall EnterNakedFuncOld(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-void __stdcall LeaveNakedFuncOld(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-void __stdcall TailCallNakedFuncOld(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
+void __stdcall EnterNakedFunc(FunctionIDOrClientID functionIDOrClientID);
+void __stdcall LeaveNakedFunc(FunctionIDOrClientID functionIDOrClientID);
+void __stdcall TailCallNakedFunc(FunctionIDOrClientID functionIDOrClientID);
 
 #else
 
-// defined in assembly module hooks_x64.asm
-extern "C" void EnterNakedFunc(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-extern "C" void LeaveNakedFunc(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-extern "C" void TailCallNakedFunc(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo);
-
+// defined in assembly module Hooks_x64.asm
+extern "C" void EnterNakedFunc(FunctionIDOrClientID functionIDOrClientID);
+extern "C" void LeaveNakedFunc(FunctionIDOrClientID functionIDOrClientID);
+extern "C" void TailCallNakedFunc(FunctionIDOrClientID functionIDOrClientID);
 
 #endif
+
+static std::wstring TryGetEnvVar(const wchar_t* name)
+{
+	wchar_t buffer[4096] = {};
+	const DWORD len = ::GetEnvironmentVariableW(name, buffer, static_cast<DWORD>(sizeof(buffer) / sizeof(wchar_t)));
+	if (len == 0 || len >= sizeof(buffer) / sizeof(wchar_t))
+	{
+		return L"";
+	}
+	return std::wstring(buffer, len);
+}
 
 
 BOOL IsSignaled(HANDLE hEvent)
@@ -106,7 +115,6 @@ void Profiler::ControllingThread()
 
 Profiler::Profiler() : _referenceCounter(0)
 {
-	_writer = nullptr;
 	_api = nullptr;
 	_recordingStateChanged = nullptr;
 	_recordingState = nullptr;
@@ -123,7 +131,7 @@ Profiler::~Profiler()
 	{
 		CloseHandle(_recordingStateChanged);
 	}
-	if (_recordingStateChanged != nullptr)
+	if (_recordingState != nullptr)
 	{
 		CloseHandle(_recordingState);
 	}
@@ -133,28 +141,28 @@ wstring g_module;
 
 HRESULT STDMETHODCALLTYPE Profiler::Initialize(IUnknown* pICorProfilerInfo)
 {
-	// We expect the launching process to provide these events.
+	// Optional named events created by Launcher for live enable/disable control.
+	// If absent (e.g. standalone CLI profiling), profiling starts enabled immediately.
 	_recordingStateChanged = ::OpenEvent(SYNCHRONIZE, FALSE, L"MiniProfiler_RecordingStateChanged_Event");
 	_recordingState = ::OpenEvent(SYNCHRONIZE, FALSE, L"MiniProfiler_RecordingState_Event");
 
-	_stop = ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
-
-	if (_recordingStateChanged == nullptr || _recordingState == nullptr || _stop == nullptr)
+	const bool hasControllerEvents = (_recordingStateChanged != nullptr && _recordingState != nullptr);
+	if (hasControllerEvents)
 	{
-		OutputDebugString(L"Event setup failed");
-		return E_FAIL;
+		_stop = ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
+		if (_stop == nullptr)
+		{
+			OutputDebugString(L"Event setup failed");
+			return E_FAIL;
+		}
 	}
 
-	// Disable profiling for sub processes
-	CppEssentials::Environment::SetVariableToEnvironment(L"COR_ENABLE_PROFILING", L"0");
-
-	/* FunctionIDOrClientID id;
-	 id.functionID = 3;
-	 COR_PRF_ELT_INFO info = 6;
-	 EnterNakedFunc(id, info);*/
+	// Disable profiling for child sub-processes (.NET Framework and CoreCLR)
+	::SetEnvironmentVariableW(L"COR_ENABLE_PROFILING", L"0");
+	::SetEnvironmentVariableW(L"CORECLR_ENABLE_PROFILING", L"0");
 
 	/// Passed in from CLR when Initialize is called
-	ICorProfilerInfo8* corProfilerInfo;
+	ICorProfilerInfo8* corProfilerInfo = nullptr;
 
 	HRESULT result = pICorProfilerInfo->QueryInterface(__uuidof(ICorProfilerInfo8),
 	                                                   reinterpret_cast<void**>(&corProfilerInfo));
@@ -165,28 +173,37 @@ HRESULT STDMETHODCALLTYPE Profiler::Initialize(IUnknown* pICorProfilerInfo)
 	}
 
 	_module = CppEssentials::Environment::GetModuleName();
-	_outputDirectory = CppEssentials::Environment::GetVariableFromEnvironment(L"MINI_PROFILER_OUT_DIR");
+	_outputDirectory = TryGetEnvVar(L"MINI_PROFILER_OUT_DIR");
+	if (_outputDirectory.empty())
+	{
+		corProfilerInfo->Release();
+		return E_FAIL;
+	}
 
+	// Load optional JIT pre-filter rules (same format as filters.txt)
+	const std::wstring filterFile = TryGetEnvVar(L"MINI_PROFILER_FILTER_FILE");
+	if (!filterFile.empty())
+	{
+		_filter.LoadFromFile(filterFile);
+	}
 
-	DWORD eventMask = COR_PRF_MONITOR_ENTERLEAVE | /*COR_PRF_ENABLE_FUNCTION_ARGS | COR_PRF_ENABLE_FUNCTION_RETVAL |*/
-		COR_PRF_ENABLE_FRAME_INFO | COR_PRF_MONITOR_THREADS;
+	// Only monitor Enter/Leave and Thread lifecycle (no COR_PRF_ENABLE_FRAME_INFO overhead!)
+	DWORD eventMask = COR_PRF_MONITOR_ENTERLEAVE | COR_PRF_MONITOR_THREADS;
 
 	_api = new ProfilerApi(corProfilerInfo);
 
-	// Using a large buffer to prevent disk access.
-	auto stream = new CppEssentials::OutputFileStream(4 * 1024 * 1024);
-	//auto stream = new CppEssentials::OutputFileStream(13);
 	auto path = CppEssentials::FilePath::Combine(_outputDirectory, _module + L".profile");
 
-	stream->Open(path, CppEssentials::CreateNew);
-	_writer = new CppEssentials::BinaryWriter(stream, true);
+	_callTrace = new ProfileWriter(_api, path, &_filter);
 
-
-	// No Ownership
-	_callTrace = new ProfileWriter(_api, _writer);
-
-	// Events ready and ProfileWrite created.
-	UpdateEnableState();
+	if (hasControllerEvents)
+	{
+		UpdateEnableState();
+	}
+	else
+	{
+		_callTrace->Enable();
+	}
 
 	corProfilerInfo->SetFunctionIDMapper2(FunctionIDMapperFunc, nullptr);
 
@@ -196,17 +213,18 @@ HRESULT STDMETHODCALLTYPE Profiler::Initialize(IUnknown* pICorProfilerInfo)
 		printf("ERROR: Profiler SetEventMask failed (HRESULT: %d)", hr);
 	}
 
-	//hr = corProfilerInfo->SetEnterLeaveFunctionHooks3WithInfo(EnterNakedFuncOld, LeaveNakedFuncOld, TailCallNakedFuncOld);
-	hr = corProfilerInfo->SetEnterLeaveFunctionHooks3WithInfo(EnterNakedFunc, LeaveNakedFunc, TailCallNakedFunc);
-
+	hr = corProfilerInfo->SetEnterLeaveFunctionHooks3(EnterNakedFunc, LeaveNakedFunc, TailCallNakedFunc);
 
 	if (hr != S_OK)
 	{
-		printf("ERROR: Profiler SetEnterLeaveFunctionHooks3WithInfo failed (HRESULT: %d)", hr);
+		printf("ERROR: Profiler SetEnterLeaveFunctionHooks3 failed (HRESULT: %d)", hr);
 	}
 
-	// Run controlling thread to detect start stop events
-	_controller = std::thread(&Profiler::ControllingThread, this);
+	if (hasControllerEvents)
+	{
+		// Run controlling thread to detect start/stop events
+		_controller = std::thread(&Profiler::ControllingThread, this);
+	}
 
 	return S_OK;
 }
@@ -216,25 +234,28 @@ HRESULT STDMETHODCALLTYPE Profiler::Shutdown()
 {
 	::OutputDebugString(L"\nProfiler::Shutdown");
 
-	::OutputDebugString(L"\nStopping controlling thread.");
-	SetEvent(_stop);
+	if (_stop != nullptr)
+	{
+		::OutputDebugString(L"\nStopping controlling thread.");
+		SetEvent(_stop);
+	}
 	if (_controller.joinable())
 	{
 		_controller.join();
 	}
 	::OutputDebugString(L"\nControlling thread stopped!");
+
+	if (_callTrace != nullptr)
+	{
+		// Disable recording, flush all thread-local buffers, and join the writer thread
+		_callTrace->FlushAndStop();
+	}
+
 	WriteIndexFile();
 
 	if (_callTrace != nullptr)
 	{
 		_callTrace->Release();
-		_callTrace = nullptr;
-	}
-
-	if (_writer != nullptr)
-	{
-		delete _writer;
-		_writer = nullptr;
 	}
 
 	if (_api != nullptr)
@@ -244,8 +265,10 @@ HRESULT STDMETHODCALLTYPE Profiler::Shutdown()
 		_api = nullptr;
 	}
 
-	// TODO sometimes the process is terminated too early.
-	::MessageBox(nullptr, L"Shutdown done!", L"", 0);
+	if (TryGetEnvVar(L"MINI_PROFILER_NO_POPUP") != L"1")
+	{
+		::MessageBox(nullptr, L"Shutdown done!", L"", 0);
+	}
 	::OutputDebugString(L"\nShutdown done");
 
 	return S_OK;

@@ -81,6 +81,12 @@
     <ClInclude Include="ProfileWriter.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ProfileFormat.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FunctionFilter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Common\SynchronizationPrimitives.h">
       <Filter>Common</Filter>
     </ClInclude>
@@ -135,6 +141,9 @@
       <Filter>Common</Filter>
     </ClCompile>
     <ClCompile Include="ProfileWriter.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="FunctionFilter.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Common\SynchronizationPrimitives.cpp">

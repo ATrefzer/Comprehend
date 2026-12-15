@@ -110,7 +110,7 @@ namespace CppEssentials
 			return;
 		}
 
-		memcpy_s(_cache + _cachedBytes, CACHE_SIZE, data, length);
+		memcpy_s(_cache + _cachedBytes, CACHE_SIZE - _cachedBytes, data, length);
 		_cachedBytes += length;
 	}
 

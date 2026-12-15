@@ -1,34 +1,30 @@
 #include "Callbacks.h"
-#include <string>
 #include "ProfileWriter.h"
 
-ProfileWriter* _callTrace;
+ProfileWriter* _callTrace = nullptr;
+extern "C" volatile uint8_t g_profilingEnabled = 0;
 
 // Note: Naked function call needs __stdcall!
-void __stdcall OnEnter(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo)
+void __stdcall OnEnter(FunctionIDOrClientID functionIDOrClientID)
 {
-	// Same function may be assigned the same function ids.
-	_callTrace->OnEnter(functionIDOrClientID.functionID);
-
-	/*
-	 *
-	 * ULONG pcbArgumentInfo = 0;
-	COR_PRF_FRAME_INFO frameInfo;
-	g_corProfilerInfo->GetFunctionEnter3Info(functionIDOrClientID.functionID, eltInfo, &frameInfo, &pcbArgumentInfo, NULL);
-
-	char* pArgumentInfo = new char[pcbArgumentInfo];
-	g_corProfilerInfo->GetFunctionEnter3Info(functionIDOrClientID.functionID, eltInfo, &frameInfo, &pcbArgumentInfo, (COR_PRF_FUNCTION_ARGUMENT_INFO*)pArgumentInfo);
-
-	COR_PRF_FUNCTION_ARGUMENT_INFO* ptr = (COR_PRF_FUNCTION_ARGUMENT_INFO*)pArgumentInfo;*/
+	if (_callTrace != nullptr)
+	{
+		_callTrace->OnEnter(functionIDOrClientID.functionID);
+	}
 }
 
-
-void __stdcall OnLeave(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo)
+void __stdcall OnLeave(FunctionIDOrClientID functionIDOrClientID)
 {
-	_callTrace->OnLeave(functionIDOrClientID.functionID);
+	if (_callTrace != nullptr)
+	{
+		_callTrace->OnLeave(functionIDOrClientID.functionID);
+	}
 }
 
-void __stdcall OnTailCall(FunctionIDOrClientID functionIDOrClientID, COR_PRF_ELT_INFO eltInfo)
+void __stdcall OnTailCall(FunctionIDOrClientID functionIDOrClientID)
 {
-	_callTrace->OnTailCall(functionIDOrClientID.functionID);
+	if (_callTrace != nullptr)
+	{
+		_callTrace->OnTailCall(functionIDOrClientID.functionID);
+	}
 }

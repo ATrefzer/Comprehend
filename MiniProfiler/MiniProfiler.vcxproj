@@ -173,6 +173,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Common\SynchronizationPrimitives.h" />
+    <ClInclude Include="FunctionFilter.h" />
+    <ClInclude Include="ProfileFormat.h" />
     <ClInclude Include="ProfileWriter.h" />
     <ClInclude Include="CallStackTests.h" />
     <ClInclude Include="ClassFactory.h" />
@@ -200,6 +202,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="FunctionFilter.cpp" />
     <ClCompile Include="ProfileWriter.cpp" />
     <ClCompile Include="CallStackTests.cpp" />
     <ClCompile Include="ClassFactory.cpp" />
