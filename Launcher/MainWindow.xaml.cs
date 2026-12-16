@@ -192,16 +192,12 @@ namespace Launcher
         private static void LaunchExternalViewer(string diagramText, string title)
         {
             var exeDir = GetExecutableDirectory();
-            var viewerExe = Path.Combine(exeDir, "Viewer", "DiagramViewer.exe");
-            if (!File.Exists(viewerExe))
-            {
-                viewerExe = Path.Combine(exeDir, "DiagramViewer.exe");
-            }
+            var viewerExe = Path.Combine(exeDir, "DiagramViewer.exe");
 
             if (!File.Exists(viewerExe))
             {
                 MessageBox.Show(
-                    $"DiagramViewer.exe not found.\nChecked:\n- {Path.Combine(exeDir, "Viewer", "DiagramViewer.exe")}\n- {Path.Combine(exeDir, "DiagramViewer.exe")}",
+                    $"DiagramViewer.exe not found at:\n{viewerExe}",
                     "External Viewer missing");
                 return;
             }

@@ -112,6 +112,31 @@ namespace SequenceTraceExplorer.UI
             }
         }
 
+        private async void ToolbarCopyMermaid_OnClick(object sender, RoutedEventArgs e)
+        {
+            var root = ViewModel?.CallTreeVm.CurrentRoot;
+            if (root == null)
+            {
+                return;
+            }
+
+            bool simplify = (Keyboard.Modifiers & ModifierKeys.Shift) == 0;
+            await CopyMermaidToClipboardAsync(root, simplify);
+        }
+
+        private async Task CopyMermaidToClipboardAsync(TreeCall root, bool simplify)
+        {
+            string mermaid = SequenceDiagramExport.BuildMermaid(root, title: null, simplify: simplify);
+            Clipboard.SetText(mermaid);
+
+            if (CopyMermaidButton != null)
+            {
+                CopyMermaidButton.Content = "Copied!";
+                await Task.Delay(1500);
+                CopyMermaidButton.Content = "Copy Mermaid";
+            }
+        }
+
         private void Expander_OnClick(object sender, RoutedEventArgs e)
         {
             if (sender is ToggleButton btn && btn.DataContext is FlatTreeNode node)
@@ -253,6 +278,16 @@ namespace SequenceTraceExplorer.UI
             if (node != null)
             {
                 ExportRequested?.Invoke(node.Call, true);
+            }
+        }
+
+        private async void MenuItem_OnCopyMermaid(object sender, RoutedEventArgs e)
+        {
+            var node = GetPrimarySelectedTreeNode();
+            if (node != null)
+            {
+                bool simplify = (Keyboard.Modifiers & ModifierKeys.Shift) == 0;
+                await CopyMermaidToClipboardAsync(node.Call, simplify);
             }
         }
 

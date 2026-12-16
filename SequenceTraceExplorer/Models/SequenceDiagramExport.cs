@@ -24,6 +24,12 @@ namespace SequenceTraceExplorer.Models
             _builder = builder ?? throw new ArgumentNullException(nameof(builder));
         }
 
+        public static string BuildMermaid(TreeCall funcCall, string title = null, bool simplify = true)
+        {
+            var exporter = new SequenceDiagramExport(new MermaidSequenceBuilder(title, simplify));
+            return exporter.BuildText(funcCall);
+        }
+
         public string BuildText(TreeCall funcCall)
         {
             Export(funcCall);

@@ -215,9 +215,16 @@
                             <Button Content="View Simplified"
                                     Padding="8 2"
                                     Height="24"
-                                    Margin="2 0 0 0"
+                                    Margin="2 0"
                                     ToolTip="Open sequence diagram in viewer (short class names without namespaces)"
                                     Click="ToolbarExportSimplified_OnClick" />
+                            <Button x:Name="CopyMermaidButton"
+                                    Content="Copy Mermaid"
+                                    Padding="8 2"
+                                    Height="24"
+                                    Margin="2 0 0 0"
+                                    ToolTip="Copy Mermaid sequenceDiagram to clipboard for Markdown docs (hold Shift for full namespaces)"
+                                    Click="ToolbarCopyMermaid_OnClick" />
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -284,6 +291,7 @@
                                 <Separator />
                                 <MenuItem Header="View diagram from selected" Click="MenuItem_OnExport" />
                                 <MenuItem Header="View simplified from selected" Click="MenuItem_OnExportSimplified" />
+                                <MenuItem Header="Copy Mermaid from selected" Click="MenuItem_OnCopyMermaid" />
                                 <Separator />
                                 <MenuItem Header="Include selected" Click="MenuItem_OnIncludeSelected" />
                                 <MenuItem Header="Exclude selected" Click="MenuItem_OnExcludeSelected" />

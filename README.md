@@ -2,15 +2,13 @@
 
 # Comprehend
 
-Generate UML sequence diagrams from .NET runtime profiler traces — fast, 100% offline, and with minimal dependencies.
+Generate UML sequence diagrams from .NET runtime profiler traces — fast, 100% offline.
 
 ## Prerequisites
 
 - **.NET 10 SDK** (`net10.0-windows`)
 - **Visual Studio (C++ Desktop Development + MASM)** — required to compile the native C++ `MiniProfiler` DLLs
 - **Microsoft Edge WebView2 Runtime** — preinstalled on Windows 10/11 (used by `DiagramViewer.exe` to render SVGs)
-
-> No Java, no PlantUML, no Node.js, and no internet connection are required.
 
 ## Building
 
@@ -24,9 +22,9 @@ All binaries are collected in `Binaries\`. Building everything takes two steps (
    - Automatically writes `Launcher.exe`, `ProfilerCapture.exe`, `SequenceTraceExplorer.dll`, and `MiniProfiler_x64.dll` directly into `Binaries\`.
 2. *(Optional, for profiling 32-bit apps)* Build `MiniProfiler` for **`Release | Win32`** (or use **Build → Batch Build...** for `x64` + `Win32` together).
    - Automatically writes `Binaries\MiniProfiler_x86.dll`.
-3. Publish the standalone SVG viewer into `Binaries\Viewer\`:
+3. Publish the standalone SVG viewer into `Binaries\`:
    ```powershell
-   dotnet publish DiagramViewer\DiagramViewer.csproj -c Release -r win-x64 -o Binaries\Viewer
+   dotnet publish DiagramViewer\DiagramViewer.csproj -c Release -r win-x64 -o Binaries
    ```
 
 ### Option B: Command Line (Developer PowerShell / `MSBuild.exe`)
@@ -38,8 +36,8 @@ msbuild Comprehend.sln /p:Configuration=Release /p:Platform=x64 /m
 # 2. Optional: also build MiniProfiler_x86.dll for 32-bit target applications
 msbuild MiniProfiler\MiniProfiler.vcxproj /p:Configuration=Release /p:Platform=Win32 /p:SolutionDir="$PWD\" /m
 
-# 3. Publish DiagramViewer as a single-file offline executable into Binaries\Viewer\
-dotnet publish DiagramViewer\DiagramViewer.csproj -c Release -r win-x64 -o Binaries\Viewer
+# 3. Publish DiagramViewer as a single-file offline executable into Binaries\
+dotnet publish DiagramViewer\DiagramViewer.csproj -c Release -r win-x64 -o Binaries
 
 # 4. Optional: run unit tests
 dotnet test UnitTests\UnitTests.csproj -c Release
@@ -47,7 +45,7 @@ dotnet test UnitTests\UnitTests.csproj -c Release
 
 ## Runtime Folder Layout & Deployment (No Manual DLL Copy Needed Locally)
 
-When built as shown above, MSBuild automatically places all components into `Binaries\`. You do **not** need to copy `MiniProfiler_*.dll` manually when running from this repo — only `DiagramViewer.exe` must be published to `Binaries\Viewer\`.
+When built as shown above, MSBuild automatically places all components into `Binaries\`. You do **not** need to copy `MiniProfiler_*.dll` manually when running from this repo — only `DiagramViewer.exe` must be published into `Binaries\`.
 
 Expected layout in `Binaries\`:
 
@@ -55,24 +53,13 @@ Expected layout in `Binaries\`:
 Binaries\
 ├── Launcher.exe                  # Entry UI (load profiles, explore call trees, view diagrams)
 ├── ProfilerCapture.exe           # Standalone capture UI (can also be launched directly)
+├── DiagramViewer.exe             # 1.3 MB single-file offline SVG viewer
 ├── SequenceTraceExplorer.dll     # Reusable WPF control + trace parser + native SVG renderer
 ├── MiniProfiler_x64.dll          # Statically linked (/MT) 64-bit CLR profiler (no VC++ redist needed)
 ├── MiniProfiler_x86.dll          # Statically linked (/MT) 32-bit CLR profiler (optional, for x86 targets)
 ├── filters.txt                   # Include/exclude patterns (used by profiler + UI)
-├── profiler_filters.txt          # Optional: separate coarser filter list preferred by MiniProfiler
-└── Viewer\
-    └── DiagramViewer.exe         # 1.3 MB single-file offline SVG viewer
+└── profiler_filters.txt          # Optional: separate coarser filter list preferred by MiniProfiler
 ```
-
-### Integrating into Another Application (e.g. `CSharpCodeAnalyst`)
-
-The components are intentionally decoupled so they can be reused cleanly in another WPF app without dependency conflicts:
-
-- **Native profiler + capture:** Copy `MiniProfiler_x64.dll` (and optionally `MiniProfiler_x86.dll`), `ProfilerCapture.exe`, `SequenceTraceExplorer.dll`, and `filters.txt` into a folder (for example, `Profiler\`). `ProfilerCapture.exe` looks for `MiniProfiler_*.dll` and `filters.txt` in **its own directory** — no COM registration or admin privileges are required (`COR_PROFILER_PATH` / `CORECLR_PROFILER_PATH` are passed via environment variables).
-  - CLI support: `ProfilerCapture.exe --target "C:\path\App.exe" --output "C:\traces"`
-- **Trace explorer UI:** Copy or reference `SequenceTraceExplorer` (**0 NuGet packages, 0 project references**) and embed `<ste:SequenceTraceExplorerControl />`. Supports loading from disk (`LoadProfileAsync`) or binding a pre-indexed profile (`LoadPreloadedProfile`).
-- **Diagram viewer:** Copy the single file `Binaries\Viewer\DiagramViewer.exe` into a `Viewer\` subfolder (or next to your host `.exe`). It uses its own isolated WebView2 user-data directory (`%TEMP%\Comprehend.DiagramViewer.WebView2`) so it never conflicts with a host application's own WebView2 instance.
-  - CLI support: `DiagramViewer.exe path\to\diagram.svg` or pipe SVG directly via `DiagramViewer.exe --stdin --title "My Diagram"`.
 
 ## Architecture
 
@@ -90,35 +77,49 @@ For a deep dive into the performance engineering (profiler hooks, lock-free thre
 
 ### 1. Capture a Profile
 
-Click **Capture Profile...** in `Binaries\Launcher.exe` (or run `Binaries\ProfilerCapture.exe` directly), select your target `.exe` and an output folder, and click **Launch**.
+![Capture traces](Images/capture.png)
 
-- **Automatic bitness selection:** Both `CORECLR_PROFILER_PATH_64`/`32` and `COR_PROFILER_PATH_64`/`32` are set automatically so the CLR loads the matching `MiniProfiler` DLL.
-- **Runtime toggle:** Toggle **Enable Profiling** on/off while the target runs (e.g., to skip startup and record only a specific user action). Attaching to an already running process is not supported.
-- **JIT Pre-Filtering (`filters.txt` / `profiler_filters.txt`):**
-  - By default, `MiniProfiler` reads `filters.txt` from the profiler folder and excludes matching methods **at JIT compile time** (`*pbHookFunction = FALSE`), eliminating 90–99% of framework noise (`System.*`, `Microsoft.*`, WPF internals, getters/setters, C++/CLI CRT helpers) before events are recorded.
-  - To use coarser capture-time rules and finer UI-time filtering, place a separate `profiler_filters.txt` next to `MiniProfiler_*.dll` — the profiler will prefer it automatically while the UI continues using `filters.txt`.
+Click **Capture Profile...** in `Binaries\Launcher.exe` (or run `Binaries\ProfilerCapture.exe` directly), pick your target `.exe` and an output folder, and click **Launch**.
 
-### 2. Explore Traces & Generate Sequence Diagrams
+- Toggle **Enable Profiling** while the target runs to record only the action you care about (e.g. skip application startup). Attaching to an already running process is not supported.
+- `MiniProfiler` automatically picks x64 or x86 to match the target and filters out noise at JIT compile time using `filters.txt` (see [Filtering](#filtering-filterstxt) below).
 
-In `Binaries\Launcher.exe`, click **Load Profile...** (or drag & drop a `.profile` file onto the window, or pass the `.profile` path as a command-line argument).
+### 2. Pick Entry Method, Trace & Calls
 
-- **Left pane (Entry Functions):**
-  - Lists all executed functions (`CallCount > 0`) with their total call count (`N×` across all threads) and a **`ROOT`** badge for functions entered with an empty call stack (e.g., `Main`, thread entries, or callbacks invoked from filtered framework code like WPF click handlers).
-  - Live text filter by module/type/method name, plus **Roots only** and **Show banned** toggles.
-  - Rapidly clicking through functions uses debouncing and cooperative cancellation so the UI always stays responsive.
-- **Right pane (Virtualized Call Tree):**
-  - **Trace selector dropdown:** Switch between individual invocations (`Trace #1`, `Trace #2`, … up to 200 variations) or the combined view.
-  - **Zoom in / Back:** Right-click any node → **Set as start point (Zoom in)** to focus on a sub-tree; use **← Back** (or `Alt+Left`) to return.
-  - **Quick depth selection:** Click **Depth: `1` `2` `3` `All`** to include all non-banned calls up to that depth in one click.
-  - **Fast search:** Press `Enter` to filter and highlight matching branches; empty string (`Esc`) resets; **`!`** reveals all nodes while keeping search highlights.
-  - **Multi-select & keyboard navigation:** `Ctrl+Click` / `Shift+Click` / `Ctrl+A`; `Space` toggles checkmarks on all selected rows; `Left` / `Right` collapses/expands or jumps to parent/child; context menu supports batch branch include/exclude and unfold/collapse.
-  - **Live diagram counter:** Footer displays how many calls and classes are currently included (`Diagram: X calls, Y classes`).
-- **View Diagram / View Simplified:**
-  - **View Diagram:** Generates a monochrome UML SVG using full type names (with namespaces).
-  - **View Simplified:** Strips namespaces to compact class names (keeping unique names on collisions; hovering any truncated box or arrow shows the full name as a tooltip).
-  - The SVG is streamed directly via `stdin` to `DiagramViewer.exe` — nothing is written to disk unless you click **Save SVG...** in the viewer.
-  - **Visual conventions:**
-    - **Solid arrows:** Direct calls.
-    - **Dashed arrows:** Indirect calls (when intermediate callers between source and target were unchecked).
-    -  <
-    - **Sticky headers:** When panning/scrolling down very tall diagrams in `DiagramViewer.exe`, the top participant boxes stay pinned to the top edge of the viewport.
+![Analyze traces](Images/main.png)
+
+1. Click **Load Profile...** in `Binaries\Launcher.exe` (or drag & drop a `.profile` file onto the window).
+2. **Choose an entry function** on the left — **`ROOT`** marks top-level entries (e.g. `Main`, thread roots, or UI callbacks entering from filtered framework code).
+3. **Select a trace** from the dropdown on the right (if the method was invoked multiple times) and **check the calls** you want included in your diagram.
+
+*Handy shortcuts:* Multi-select + `Space` toggles checkmarks in bulk; right-click any node → **Set as start point (Zoom in)** focuses on a sub-tree; typing **`!`** in the tree search shows all nodes again while keeping search highlights.
+
+### 3. View or Export the Diagram
+
+![View diagram](Images/viewer.png)
+
+- **View Diagram / View Simplified** opens the interactive SVG viewer (full type names vs. short class names; hover any box or arrow for full names). Use **Save SVG...** in the viewer if you want to keep the file.
+- **Copy Mermaid** copies Mermaid `sequenceDiagram` text straight to the clipboard for Markdown docs (GitHub, GitLab, Obsidian, VS Code; hold `Shift` for full namespaces).
+- **Solid arrows** represent direct calls; **dashed arrows** indicate indirect calls where intermediate callers were unchecked.
+
+## Filtering (`filters.txt`)
+
+Both `MiniProfiler` (at JIT compile time) and the UI match rules against the full function name `Module.dll!Namespace.Type.Method`.
+
+- **No rules:** Everything is included.
+- **Only `@exclude_function_patterns` (default):** Everything is included except matches.
+- **Only `@include_function_patterns` (whitelist):** Everything is excluded by default; only matching functions are recorded/shown.
+- **Both include and exclude:** Starts excluded → include allows matches → **exclude always overrides include**.
+
+**Tip for large apps:** Instead of excluding dozens of third-party assemblies, use an include whitelist for your own assemblies plus a few excludes for noise:
+
+```text
+@include_function_patterns
+^MyApp\.
+
+@exclude_function_patterns
+get_
+set_
+```
+
+*(Optional: place a separate `profiler_filters.txt` next to `MiniProfiler_*.dll` if you want broader capture-time rules while keeping stricter UI-time rules in `filters.txt`.)*

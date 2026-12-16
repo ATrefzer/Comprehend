@@ -150,5 +150,33 @@ namespace UnitTests
                 Assert.IsTrue(y2 > 3900, $"Lifeline must reach bottom of tall diagram, but stopped at y2={y2}.");
             }
         }
+
+        [TestMethod]
+        public void MermaidSequenceBuilder_GeneratesValidMarkdownReadyMermaid()
+        {
+            var fApp = new FunctionInfo(1, "App.dll!MyApp.App.Start", true, false);
+            var fCtor = new FunctionInfo(2, "App.dll!MyApp.Helper..ctor", true, false);
+            var fWork = new FunctionInfo(3, "App.dll!MyApp.Helper.Work", true, false);
+            var fHidden = new FunctionInfo(4, "Sys.dll!Sys.Bridge.Run", true, isBanned: true);
+            var fCallback = new FunctionInfo(5, "App.dll!MyApp.Target.OnDone", true, false);
+
+            var root = new TreeCall(fApp);
+            var ctor = new TreeCall(fCtor);
+            ctor.AddChild(new TreeCall(fWork));
+            root.AddChild(ctor);
+            var hidden = new TreeCall(fHidden) { IsIncluded = false };
+            hidden.AddChild(new TreeCall(fCallback));
+            root.AddChild(hidden);
+
+            string mmd = SequenceDiagramExport.BuildMermaid(root, title: null, simplify: true);
+
+            Assert.IsTrue(mmd.StartsWith("sequenceDiagram"));
+            Assert.IsTrue(mmd.Contains("actor P0 as Actor"));
+            Assert.IsTrue(mmd.Contains("participant P1 as App"));
+            Assert.IsTrue(mmd.Contains("create participant P2 as Helper"));
+            Assert.IsTrue(mmd.Contains("P1->>P2: ctor"));
+            Assert.IsTrue(mmd.Contains("P1-->>P3: OnDone"), "Indirect call should use dashed arrow.");
+            Assert.IsFalse(mmd.Contains("deactivate P2"), "Ctor participant must not emit unmatched deactivate.");
+        }
     }
 }
