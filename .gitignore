@@ -1,68 +1,41 @@
-# Prerequisites
-*.d
+# Build outputs (all .NET projects)
+[Bb]in/
+[Oo]bj/
 
-# Compiled Object files
+# Native C++ build outputs
+/MiniProfiler/Debug/
+/MiniProfiler/Release/
+/MiniProfiler/x64/
+/MiniProfiler/MiniProfiler/
+
+# Compiled binaries & artifacts
+*.d
 *.slo
 *.lo
 *.o
 *.obj
-
-# Precompiled Headers
 *.gch
 *.pch
-
-# Compiled Dynamic libraries
 *.so
 *.dylib
 *.dll
-
-# Fortran module files
 *.mod
 *.smod
-
-# Compiled Static libraries
 *.lai
 *.la
 *.a
 *.lib
-
-# Executables
 *.exe
 *.out
 *.app
-/.vs
-/HelloWorld_x64/bin/Debug
-/HelloWorld_x64/obj
-/Launcher/obj
-/MiniProfiler/Debug
-/MiniProfiler/Release
-/MiniProfiler/x64/Debug
-/HelloWorld_x86/obj
-/MiniProfiler/x64/Release
-/GraphLibrary/obj/Debug
-/GraphLibrary/bin/Debug
-/GraphLibrary/bin/Release
-/GraphLibrary/obj/Release
-/packages
-/UnitTests/bin/Debug
-/UnitTests/obj/Debug
-/GraphFormats/bin
-/GraphFormats/obj
-/UnitTests/bin/Release
-/UnitTests/obj/Release
-/Comprehend.sln.DotSettings.user
 
+# Visual Studio & user settings
+/.vs/
+/packages/
+*.user
+*.suo
+
+# Output directory (keep tracked config/dependencies)
 Binaries/*
 !Binaries/Dependencies/
-!Binaries/Dependencies/
-/Launcher/bin/Debug/net8.0-windows
-/UnitTests/obj
-/MiniProfiler/MiniProfiler/x64/Release/
-/DiagramViewer/bin/
-/DiagramViewer/obj/
-/ProfilerCapture/obj/
-/SequenceTraceExplorer/obj/
-/SequenceTraceExplorer/bin/Debug/net10.0-windows/
-/SequenceTraceExplorer/bin/
-/SequenceTraceExplorer/bin/
-/SequenceTraceExplorer/bin/
+!Binaries/filters.txt
