@@ -7,30 +7,14 @@
   "targets": {
     ".NETCoreApp,Version=v10.0": {
       "SequenceTraceExplorer/1.0.0": {
-        "dependencies": {
-          "GraphFormats": "1.0.0"
-        },
         "runtime": {
           "SequenceTraceExplorer.dll": {}
-        }
-      },
-      "GraphFormats/1.0.0": {
-        "runtime": {
-          "GraphFormats.dll": {
-            "assemblyVersion": "0.0.0.0",
-            "fileVersion": "0.0.0.0"
-          }
         }
       }
     }
   },
   "libraries": {
     "SequenceTraceExplorer/1.0.0": {
-      "type": "project",
-      "serviceable": false,
-      "sha512": ""
-    },
-    "GraphFormats/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

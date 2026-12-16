@@ -62,3 +62,4 @@ Binaries/*
 /DiagramViewer/obj/
 /ProfilerCapture/obj/
 /SequenceTraceExplorer/obj/
+/SequenceTraceExplorer/bin/Debug/net10.0-windows/
