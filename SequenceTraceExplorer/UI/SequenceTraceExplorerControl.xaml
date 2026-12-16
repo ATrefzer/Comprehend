@@ -1,0 +1,394 @@
+<UserControl x:Class="SequenceTraceExplorer.UI.SequenceTraceExplorerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ui="clr-namespace:SequenceTraceExplorer.UI"
+             xmlns:models="clr-namespace:SequenceTraceExplorer.Models"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=ui:SequenceTraceExplorerViewModel, IsDesignTimeCreatable=True}"
+             d:DesignHeight="600" d:DesignWidth="1100">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <Style x:Key="TreeExpanderToggleStyle" TargetType="{x:Type ToggleButton}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ToggleButton}">
+                        <Border Background="Transparent" Width="16" Height="16">
+                            <Path x:Name="Chevron"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Fill="#FF555555"
+                                  Data="M 0 0 L 5 4 L 0 8 Z" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chevron" Property="Data" Value="M 0 1 L 8 1 L 4 6 Z" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chevron" Property="Fill" Value="#FF111111" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="#FFFDECEC"
+                BorderBrush="#FFE0A0A0"
+                BorderThickness="0 0 0 1"
+                Padding="8 4"
+                Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="{Binding ErrorText}" Foreground="#FF991B1B" TextWrapping="Wrap" />
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" MinWidth="200" x:Name="FunctionListColumn" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT PANE: Entry Functions -->
+            <DockPanel Grid.Column="0"
+                       Visibility="{Binding IsFunctionListVisible, Converter={StaticResource BoolToVis}}">
+                <Border DockPanel.Dock="Top"
+                        Background="#FFF5F5F5"
+                        BorderBrush="#FFDDDDDD"
+                        BorderThickness="0 0 0 1"
+                        Padding="6">
+                    <StackPanel>
+                        <TextBlock Text="Entry Functions"
+                                   FontWeight="SemiBold"
+                                   Margin="0 0 0 4" />
+                        <DockPanel Margin="0 0 0 4">
+                            <Button DockPanel.Dock="Right"
+                                    Width="24"
+                                    Height="24"
+                                    Margin="2 0 0 0"
+                                    ToolTip="Clear filter"
+                                    Click="ClearFunctionFilter_OnClick">✕</Button>
+                            <TextBox x:Name="FunctionSearchBox"
+                                     Height="24"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="Filter functions by module, type, or method name"
+                                     Text="{Binding FunctionSearchText, UpdateSourceTrigger=PropertyChanged}" />
+                        </DockPanel>
+                        <WrapPanel>
+                            <CheckBox Content="Roots only"
+                                      IsChecked="{Binding OnlyRootFunctions}"
+                                      ToolTip="Show only top-level thread entry functions"
+                                      Margin="0 2 10 0" />
+                            <CheckBox Content="Show banned"
+                                      IsChecked="{Binding ShowBannedFunctions}"
+                                      Margin="0 2 0 0" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <Grid>
+                    <ListView x:Name="FunctionListView"
+                              ItemsSource="{Binding FilteredFunctions}"
+                              SelectedItem="{Binding SelectedFunction, Mode=TwoWay}"
+                              SelectionMode="Single"
+                              BorderThickness="0"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Pixel"
+                              ScrollViewer.CanContentScroll="True"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="{x:Type ListViewItem}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="6 3" />
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="BorderThickness" Value="0 0 0 1" />
+                                <Setter Property="BorderBrush" Value="#FFF0F0F0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate DataType="{x:Type models:FunctionStats}">
+                                <DockPanel ToolTip="{Binding FullName}">
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding CallCount, StringFormat={}{0:N0}×}"
+                                               Foreground="#FF555555"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               Margin="6 0 0 0" />
+                                    <Border DockPanel.Dock="Right"
+                                            Background="#FFE0F2FE"
+                                            CornerRadius="3"
+                                            Padding="4 0"
+                                            Margin="4 0 0 0"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding IsThreadRoot, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="ROOT"
+                                                   FontSize="9"
+                                                   FontWeight="Bold"
+                                                   Foreground="#FF0369A1" />
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding ShortName}"
+                                                   TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="{x:Type TextBlock}">
+                                                    <Setter Property="Foreground" Value="#FF111111" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsBanned}" Value="True">
+                                                            <Setter Property="Foreground" Value="#FF888888" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Module}"
+                                                   FontSize="10"
+                                                   Foreground="#FF888888"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <Border Background="#CCFFFFFF"
+                            Visibility="{Binding IsLoadingProfile, Converter={StaticResource BoolToVis}}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ProgressBar IsIndeterminate="True" Width="140" Height="10" Margin="0 0 0 6" />
+                            <TextBlock Text="Indexing profile..." HorizontalAlignment="Center" Foreground="#FF444444" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="1"
+                          Width="5"
+                          HorizontalAlignment="Stretch"
+                          Background="#FFE5E5E5"
+                          Visibility="{Binding IsFunctionListVisible, Converter={StaticResource BoolToVis}}" />
+
+            <!-- RIGHT PANE: Call Tree Explorer -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0"
+                        Background="#FFF5F5F5"
+                        BorderBrush="#FFDDDDDD"
+                        BorderThickness="0 0 0 1"
+                        Padding="6 4">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Depth:" VerticalAlignment="Center" Margin="6 0 4 0" Foreground="#FF555555" />
+                            <Button Content="1" Width="22" Height="22" Margin="1 0" ToolTip="Include only up to depth 1" Click="DepthButton_OnClick" Tag="1" />
+                            <Button Content="2" Width="22" Height="22" Margin="1 0" ToolTip="Include only up to depth 2" Click="DepthButton_OnClick" Tag="2" />
+                            <Button Content="3" Width="22" Height="22" Margin="1 0" ToolTip="Include only up to depth 3" Click="DepthButton_OnClick" Tag="3" />
+                            <Button Content="All" Padding="5 0" Height="22" Margin="1 0 6 0" ToolTip="Include all non-banned calls" Click="DepthButton_OnClick" Tag="999999" />
+
+                            <Button Content="View Diagram"
+                                    Padding="8 2"
+                                    Height="24"
+                                    Margin="2 0"
+                                    FontWeight="SemiBold"
+                                    ToolTip="Open sequence diagram in viewer (full type names)"
+                                    Click="ToolbarExport_OnClick" />
+                            <Button Content="View Simplified"
+                                    Padding="8 2"
+                                    Height="24"
+                                    Margin="2 0 0 0"
+                                    ToolTip="Open sequence diagram in viewer (short class names without namespaces)"
+                                    Click="ToolbarExportSimplified_OnClick" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="← Back"
+                                    Padding="6 2"
+                                    Height="24"
+                                    Margin="0 0 6 0"
+                                    IsEnabled="{Binding CallTreeVm.CanNavigateBack}"
+                                    ToolTip="Return to previous start function (Alt+Left)"
+                                    Click="BackButton_OnClick" />
+                            <ComboBox Width="250"
+                                      Height="24"
+                                      ItemsSource="{Binding TraceVariations}"
+                                      SelectedItem="{Binding SelectedTraceVariation, Mode=TwoWay}"
+                                      ToolTip="Select a specific invocation trace of the chosen function">
+                                <ComboBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel />
+                                    </ItemsPanelTemplate>
+                                </ComboBox.ItemsPanel>
+                            </ComboBox>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <DockPanel Grid.Row="1"
+                           Margin="4 4 4 2"
+                           ToolTip="Empty string = show all and clear highlighting. '!' = show all but keep highlighting. Esc = clear.">
+                    <Button Margin="2 0 0 0"
+                            Height="24"
+                            Width="24"
+                            DockPanel.Dock="Right"
+                            ToolTip="Clear search"
+                            Click="ClearTreeSearch_OnClick">✕</Button>
+                    <Button Margin="2 0 0 0"
+                            Height="24"
+                            Width="60"
+                            DockPanel.Dock="Right"
+                            Command="{Binding CallTreeVm.SearchCommand}"
+                            CommandParameter="{Binding ElementName=TreeSearchBox, Path=Text}">Search</Button>
+                    <TextBox x:Name="TreeSearchBox"
+                             Height="24"
+                             VerticalContentAlignment="Center"
+                             Background="LightYellow"
+                             KeyDown="TreeSearch_OnKeyDown" />
+                </DockPanel>
+
+                <Grid Grid.Row="2">
+                    <ListView x:Name="TreeListView"
+                              ItemsSource="{Binding CallTreeVm.VisibleItems}"
+                              SelectionMode="Extended"
+                              BorderThickness="0 1 0 0"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Pixel"
+                              ScrollViewer.CanContentScroll="True"
+                              ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                              PreviewKeyDown="TreeListView_OnPreviewKeyDown"
+                              MouseDoubleClick="TreeListView_OnMouseDoubleClick">
+
+                        <ListView.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Set as start point (Zoom in)" Click="MenuItem_OnZoomIn" FontWeight="SemiBold" />
+                                <Separator />
+                                <MenuItem Header="View diagram from selected" Click="MenuItem_OnExport" />
+                                <MenuItem Header="View simplified from selected" Click="MenuItem_OnExportSimplified" />
+                                <Separator />
+                                <MenuItem Header="Include selected" Click="MenuItem_OnIncludeSelected" />
+                                <MenuItem Header="Exclude selected" Click="MenuItem_OnExcludeSelected" />
+                                <MenuItem Header="Select branch(es)" Click="MenuItem_OnSelectBranch" />
+                                <MenuItem Header="Deselect branch(es)" Click="MenuItem_OnDeselectBranch" />
+                                <Separator />
+                                <MenuItem Header="Unfold branch(es)" Click="MenuItem_OnUnfold" />
+                                <MenuItem Header="Collapse branch(es)" Click="MenuItem_OnCollapse" />
+                                <Separator />
+                                <MenuItem Header="Remove all banned branches" Click="MenuItem_OnRemoveAllBannedBranches" />
+                            </ContextMenu>
+                        </ListView.ContextMenu>
+
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="{x:Type ListViewItem}">
+                                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                <Setter Property="Padding" Value="2 1" />
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="BorderThickness" Value="0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+
+                        <ListView.ItemTemplate>
+                            <DataTemplate DataType="{x:Type ui:FlatTreeNode}">
+                                <StackPanel Orientation="Horizontal" Margin="{Binding Indent}">
+                                    <ToggleButton IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                                                  Click="Expander_OnClick">
+                                        <ToggleButton.Style>
+                                            <Style TargetType="{x:Type ToggleButton}" BasedOn="{StaticResource TreeExpanderToggleStyle}">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasChildren}" Value="False">
+                                                        <Setter Property="Visibility" Value="Hidden" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ToggleButton.Style>
+                                    </ToggleButton>
+
+                                    <CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay}"
+                                              Focusable="False"
+                                              VerticalAlignment="Center"
+                                              Margin="2 0 4 0" />
+
+                                    <TextBlock Text="{Binding Name}"
+                                               VerticalAlignment="Center"
+                                               Padding="2 0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="{x:Type TextBlock}">
+                                                <Setter Property="FontWeight" Value="Normal" />
+                                                <Setter Property="Foreground" Value="Black" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsBanned}" Value="True">
+                                                        <Setter Property="Foreground" Value="#FF777777" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsRecursive}" Value="True">
+                                                        <Setter Property="Foreground" Value="DarkRed" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                                                        <Setter Property="FontWeight" Value="Bold" />
+                                                        <Setter Property="Background" Value="#FFFDF0A6" />
+                                                        <Setter Property="Foreground" Value="Black" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <Border Background="#AAFFFFFF"
+                            Visibility="{Binding IsLoadingTrace, Converter={StaticResource BoolToVis}}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ProgressBar IsIndeterminate="True" Width="160" Height="10" Margin="0 0 0 6" />
+                            <TextBlock Text="Loading call tree..." HorizontalAlignment="Center" Foreground="#FF444444" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="2"
+                Background="#FFF5F5F5"
+                BorderBrush="#FFDDDDDD"
+                BorderThickness="0 1 0 0"
+                Padding="6 3">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="#FF1E40AF"
+                           Margin="12 0 0 0"
+                           Text="{Binding CallTreeVm.SelectionSummaryText}" />
+                <TextBlock DockPanel.Dock="Right"
+                           FontSize="11"
+                           Foreground="#FF666666"
+                           Margin="12 0 0 0"
+                           Text="{Binding CallTreeVm.StatusText}" />
+                <TextBlock DockPanel.Dock="Left"
+                           FontSize="11"
+                           Foreground="#FF444444"
+                           Text="{Binding ProfileStatusText}" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

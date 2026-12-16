@@ -1,62 +1,80 @@
 # Comprehend
 
-Proof of concept: Generating sequence diagrams from profiler traces.
+Generate UML sequence diagrams from .NET runtime profiler traces.
 
 ## Prerequisites
-This tool uses the 3rd party component Plantuml to generate sequence diagrams. This is a java application. Threfore you need a Java Runtime installed and in your search path.
 
-## Description
+- **.NET 10 SDK** (`net10.0-windows`)
+- **Visual Studio with C++ Desktop Development / MASM** (for building `MiniProfiler`)
+- **Java Runtime (`java.exe` in `PATH`)** – used to invoke the bundled 3rd-party `plantuml.jar` to render SVG sequence diagrams
 
-This application consists of two parts:
-1. A minimum profiler to trace method calls in .NET applications. The profiler writes all called methods to a file.
-2. A sample application that allows starting a .NET application with the profiler. This application also can load the profile and generate a sequence diagram via Plantuml.
+## Building
 
+> **Important:** Do **not** build with `Any CPU` — the `Any CPU` solution configuration skips the native C++ `MiniProfiler` project.
 
+- **64-bit targets (1 step):** Select **`Release | x64`** (or `Debug | x64`) in Visual Studio and build the solution. Outputs `Launcher.exe` and `MiniProfiler_x64.dll` into `Binaries\`.
+- **32-bit + 64-bit targets:** Additionally build `MiniProfiler` for **`Release | Win32`** (or use **Build → Batch Build...** in Visual Studio to build `x64` and `Win32` together) to also produce `Binaries\MiniProfiler_x86.dll`.
+
+Command line (via Visual Studio `MSBuild.exe`):
+
+```powershell
+# C# apps + MiniProfiler_x64.dll
+msbuild Comprehend.sln /p:Configuration=Release /p:Platform=x64 /m
+
+# Optional: also build MiniProfiler_x86.dll for 32-bit target apps
+msbuild MiniProfiler\MiniProfiler.vcxproj /p:Configuration=Release /p:Platform=Win32 /p:SolutionDir="$PWD\" /m
+```
+
+## Architecture
+
+Comprehend consists of two main parts:
+
+1. **`MiniProfiler` (C++ / x64 & x86):** A high-throughput CLR profiler (`ICorProfilerCallback8`) supporting **.NET Framework 4.x** and **.NET 6 / 8 / 10+**. Uses lock-free thread-local chunk buffers, an asynchronous background writer thread, compact 9-byte v2 event records, and JIT-time pre-filtering (`FunctionIDMapper2` / `*pbHookFunction = FALSE`).
+2. **`Launcher` (.NET 10 WPF):** Launches a target .NET application with the profiler attached, streams `.profile` files with zero-allocation .NET 10 I/O, and provides a virtualized Master-Detail Sequence Trace Explorer to interactively curate and export PlantUML sequence diagrams.
+
+For a detailed deep-dive into the performance techniques (profiler, binary v2 chunk format, .NET 10 reader, and virtualized flat-list tree UI), see [Doc/Performance_Tutorial.md](Doc/Performance_Tutorial.md).
 
 ## Usage
 
-
-
 ### 1. Collect traces
 
-Start launcher.exe and run the application to be profiled.
+Start `Binaries\Launcher.exe`, select your target `.exe` and an output directory, and click **Launch**.
 
-Be aware that a large amount of profiling information is written to the hard disk. Starting a larger application can soon result in 5+ GB. Therefore you can decide when to start collecting data with the "Enable Profiling" checkbox. You can only defer profiling to a later time but you cannot disable it after that. And you cannot attach to a running application.
+- **Target bitness:** `Launcher` automatically passes both `CORECLR_PROFILER_PATH_64`/`32` and `COR_PROFILER_PATH_64`/`32` so the CLR loads the matching profiler DLL automatically.
+- **Runtime toggle:** You can toggle **Enable Profiling** on and off at runtime (e.g., to skip application startup and only record a specific user action). Attaching to an already running process is not supported.
+- **JIT Pre-Filtering (`filters.txt` / `profiler_filters.txt`):**
+  - By default, `MiniProfiler` loads `Binaries\filters.txt` and excludes matching methods **at JIT compile time** (`*pbHookFunction = FALSE`), eliminating 90–99% of framework noise (`System.*`, `Microsoft.*`, WPF internals, property getters/setters, etc.) before anything is written to disk.
+  - If you want coarser capture-time rules and finer UI-time filtering, create a separate `Binaries\profiler_filters.txt` — the profiler will prefer it automatically while the UI continues using `filters.txt`.
 
-![image-20200125151207753](Images/image-20200125151207753.png)
+![Capture Profile](Images/image-20200125151207753.png)
 
+### 2. Explore traces and create a sequence diagram
 
+Go to the **Create Call Tree** tab, select a recorded profile, and click **Load**.
 
-### 2. Create a sequence diagram
-
-Go to the tab "Create sequence diagram" and select the profile you collected.
-
-![image-20200125151422908](Images/image-20200125151422908.png)
-
-"Edit Pre-Filter" opens a text file that filters a lot of the default .NET namespaces you don't want to see in a sequence diagram. You can add further elements here.
-
-Clicking on "Generate" opens a dialog that lets you define your start function for the sequence diagram. Use the context menu to select the function.
-
-
-
-![image-20200125152251307](Images/image-20200125152251307.png)
-
-By clicking OK a call tree explorer is openend that shows you all execution traces of the selected start function.
-
-Here you can define you sequence diagram by checking which functions are included and which are not.
-
-Use the context menu to generate the UML diagram. The call tree explorer is kept open. You you can refine the diagram and try again.
-
-<img src="Images\2022-04-16 15_09_50.png" style="zoom: 67%;" />
-
-
+- **Edit Filter** opens `filters.txt` to adjust which functions are pre-filtered/banned.
+- Clicking **Load** opens the **Sequence Trace Explorer** directly (single-screen Master-Detail view):
+  - **Left pane (Entry Functions):**
+    - Shows all executed functions with their total invocation count (`N×` across all threads) and a **`ROOT`** badge for functions entered with an empty call stack (e.g., `Main`, thread entry points, or callbacks invoked from filtered framework code such as WPF button clicks).
+    - Supports live filtering by module/type/method name, plus **Roots only** and **Show banned** toggles.
+    - Clicking any function loads its call trees asynchronously into the right pane.
+  - **Right pane (Virtualized Call Tree):**
+    - **Trace selector dropdown:** Switch between individual invocations (`Trace #1`, `Trace #2`, …) or `All N traces combined`.
+    - **Zoom in / Back:** Right-click any node → **Set as start point (Zoom in)** to focus on a sub-tree; use **← Back** (or `Alt+Left`) to return.
+    - **Quick depth selection:** Click **Depth: `1` `2` `3` `All`** to check all non-banned calls up to that depth in one click.
+    - **Fast search:** Press `Enter` to filter and highlight matching branches; empty string (`Esc`) resets; **`!`** reveals all nodes while keeping search highlights.
+    - **Multi-select & keyboard navigation:** `Ctrl+Click` / `Shift+Click` / `Ctrl+A` for multi-select; `Space` toggles checkmarks on all selected rows; `Left` / `Right` collapses/expands or jumps to parent/child; context menu supports batch branch include/exclude and unfold/collapse.
+    - **Live diagram counter:** The footer shows how many calls and classes are currently checked (`Diagram: X calls, Y classes`).
+  - **Export:**
+    - **Export:** Generates PlantUML using full type names (including namespaces).
+    - **Export simplified:** Strips namespaces to show compact class names (falling back to unique names on collisions).
 
 ## Notes and limitations
 
-The result is shown in an svg viewer. The input plantuml file is written to the output directory.
+- The generated `.plantuml` file and rendered `.svg` are written to the profile's output directory, and the SVG is opened in the built-in viewer.
 
-![image-20200125153650798](Images/image-20200125153650798.png)
+![Sequence diagram SVG viewer](Images/image-20200125153650798.png)
 
-You can exclude functions in the call tree explorer. If you hide a call that results in a call you want to see the arrow is drawn in blue color. Meaning the method CycleA calls CycleA indirectly and hiding calls in between.
+- If you uncheck an intermediate call that still leads to a checked child call, the arrow is drawn in **blue** to indicate an indirect call with hidden steps in between.
 
-![image-20200125152916959](Images/image-20200125152916959.png)
+![Indirect blue call arrow](Images/image-20200125152916959.png)

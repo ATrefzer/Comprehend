@@ -58,3 +58,7 @@ Binaries/*
 /Launcher/bin/Debug/net8.0-windows
 /UnitTests/obj
 /MiniProfiler/MiniProfiler/x64/Release/
+/DiagramViewer/bin/
+/DiagramViewer/obj/
+/ProfilerCapture/obj/
+/SequenceTraceExplorer/obj/

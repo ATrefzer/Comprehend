@@ -1,7 +1,8 @@
 using System.Buffers.Binary;
 using System.Text;
-using Launcher.Models;
-using Launcher.Profiler;
+using SequenceTraceExplorer.Models;
+using SequenceTraceExplorer.Profiler;
+using SequenceTraceExplorer.UI;
 
 namespace UnitTests
 {
@@ -178,52 +179,6 @@ namespace UnitTests
         }
 
         [TestMethod]
-        public void CallGraph_PrunesPureBannedBranches_KeepsBannedBridgeAndRecursion()
-        {
-            var fMain = new FunctionInfo(1, "App.dll!Ns.App.Main", true, isBanned: false);
-            var fBannedBridge = new FunctionInfo(2, "Sys.dll!Sys.Bridge.Run", true, isBanned: true);
-            var fVisibleCallback = new FunctionInfo(3, "App.dll!Ns.App.Callback", true, isBanned: false);
-            var fBannedDeadEnd = new FunctionInfo(4, "Sys.dll!Sys.DeadEnd.Work", true, isBanned: true);
-
-            var funcs = new Dictionary<ulong, FunctionInfo>
-            {
-                [1] = fMain,
-                [2] = fBannedBridge,
-                [3] = fVisibleCallback,
-                [4] = fBannedDeadEnd,
-            };
-
-            // Main -> BannedDeadEnd (should be pruned)
-            // Main -> BannedBridge -> VisibleCallback -> VisibleCallback (recursive; bridge kept!)
-            var profilePath = WriteV2Profile(
-                "graph_v2.profile",
-                (1UL, new[]
-                {
-                    (Tokens.TokenEnter, 1UL),
-                    (Tokens.TokenEnter, 4UL),
-                    (Tokens.TokenLeave, 4UL),
-                    (Tokens.TokenEnter, 2UL),
-                    (Tokens.TokenEnter, 3UL),
-                    (Tokens.TokenEnter, 3UL),
-                    (Tokens.TokenLeave, 3UL),
-                    (Tokens.TokenLeave, 3UL),
-                    (Tokens.TokenLeave, 2UL),
-                    (Tokens.TokenLeave, 1UL),
-                }));
-
-            var graph = CallGraph.FromProfile(profilePath, funcs);
-
-            var byId = graph.AllFunctions.ToDictionary(f => f.Id);
-            Assert.AreEqual(3, byId.Count);
-            Assert.IsTrue(byId.ContainsKey(1UL));
-            Assert.IsTrue(byId.ContainsKey(2UL));
-            Assert.IsTrue(byId.ContainsKey(3UL));
-            Assert.IsFalse(byId.ContainsKey(4UL), "Pure banned dead-end should be pruned.");
-            Assert.IsTrue(byId[2UL].HasVisibleChildren);
-            Assert.IsTrue(byId[3UL].IsRecursive);
-        }
-
-        [TestMethod]
         public async Task SequenceTraceExplorerViewModel_ScansSummaryAndLoadsVariations()
         {
             var indexPath = Path.Combine(_tempDir, "app.index");
@@ -246,10 +201,10 @@ namespace UnitTests
                     (Tokens.TokenLeave, 1UL),
                 }));
 
-            var vm = new Launcher.SequenceTraceExplorerViewModel();
-            await vm.LoadProfileAsync(profilePath, indexPath, Filter.Default());
+            var vm = new SequenceTraceExplorer.UI.SequenceTraceExplorerViewModel();
+            await vm.LoadProfileAsync(profilePath, indexPath, SequenceTraceExplorer.Profiler.Filter.Default());
 
-            // OnlyCalledFunctions=true hides NeverCalled -> 3 functions visible
+            // 0x functions hidden -> 3 functions visible
             Assert.AreEqual(3, vm.FilteredFunctions.Count);
             var mainStats = vm.FilteredFunctions.Single(f => f.FullName.EndsWith(".Main"));
             var processStats = vm.FilteredFunctions.Single(f => f.FullName.EndsWith(".Process"));
@@ -271,6 +226,82 @@ namespace UnitTests
             // Switch to Trace #2 (Process with no children)
             vm.SelectedTraceVariation = vm.TraceVariations[1];
             Assert.AreEqual(1, vm.CallTreeVm.TotalNodeCount);
+
+            // Also verify SVG export directly from curated TreeCall
+            var exporter = new SequenceTraceExplorer.Models.SequenceDiagramExport("TestApp", simplify: true);
+            var svg = exporter.BuildText(vm.TraceVariations[0].Root);
+            Assert.IsTrue(svg.Contains("<svg"));
+            Assert.IsTrue(svg.Contains("Worker"));
+        }
+
+        [TestMethod]
+        public void CallTree_RespectsMaxVariationsCapAndSetsWasTruncated()
+        {
+            var fHot = new SequenceTraceExplorer.Profiler.FunctionInfo(1, "App.dll!Ns.Hot.Tick", isBanned: false, isPublic: true);
+            var funcs = new Dictionary<ulong, SequenceTraceExplorer.Profiler.FunctionInfo> { [1] = fHot };
+
+            var events = new (Tokens, ulong)[20];
+            for (int i = 0; i < 10; i++)
+            {
+                events[i * 2] = (Tokens.TokenEnter, 1UL);
+                events[i * 2 + 1] = (Tokens.TokenLeave, 1UL);
+            }
+
+            var profilePath = WriteV2Profile("hot_cap.profile", (1UL, events));
+            var tree = SequenceTraceExplorer.Models.CallTree.FromProfile(profilePath, funcs, fHot, maxVariations: 3);
+
+            Assert.AreEqual(3, tree.SequenceVariations.Count);
+            Assert.IsTrue(tree.WasTruncated);
+        }
+
+        [TestMethod]
+        public async Task SequenceTraceExplorerViewModel_RapidSelectionAndClear_NeverSticksLoadingOverlay()
+        {
+            var indexPath = Path.Combine(_tempDir, "rapid.index");
+            File.WriteAllText(
+                indexPath,
+                "1\tApp.dll!Ns.App.Main\t+\r\n2\tApp.dll!Ns.Worker.StepA\t+\r\n3\tApp.dll!Ns.Worker.StepB\t+",
+                Encoding.Unicode);
+
+            var profilePath = WriteV2Profile(
+                "rapid.profile",
+                (1UL, new[]
+                {
+                    (Tokens.TokenEnter, 1UL),
+                    (Tokens.TokenEnter, 2UL),
+                    (Tokens.TokenLeave, 2UL),
+                    (Tokens.TokenEnter, 3UL),
+                    (Tokens.TokenLeave, 3UL),
+                    (Tokens.TokenLeave, 1UL),
+                }));
+
+            var vm = new SequenceTraceExplorer.UI.SequenceTraceExplorerViewModel();
+            await vm.LoadProfileAsync(profilePath, indexPath, SequenceTraceExplorer.Profiler.Filter.Default());
+
+            var fMain = vm.FilteredFunctions.Single(f => f.FullName.EndsWith(".Main"));
+            var fStepA = vm.FilteredFunctions.Single(f => f.FullName.EndsWith(".StepA"));
+            var fStepB = vm.FilteredFunctions.Single(f => f.FullName.EndsWith(".StepB"));
+
+            // Simulate rapid clicking followed by selection becoming null mid-load
+            vm.SelectedFunction = fMain;
+            vm.SelectedFunction = fStepA;
+            vm.SelectedFunction = null;
+            Assert.IsFalse(vm.IsLoadingTrace, "Clearing selection must immediately dismiss loading overlay.");
+
+            // Simulate rapid clicking ending on StepB
+            vm.SelectedFunction = fMain;
+            vm.SelectedFunction = fStepA;
+            vm.SelectedFunction = fStepB;
+
+            // Wait for debounce + background scan to finish
+            for (int i = 0; i < 40 && (vm.IsLoadingTrace || vm.TraceVariations.Count == 0); i++)
+            {
+                await Task.Delay(25);
+            }
+
+            Assert.IsFalse(vm.IsLoadingTrace, "Loading overlay must clear after rapid selection settles.");
+            Assert.AreEqual(1, vm.TraceVariations.Count);
+            Assert.AreEqual("App.dll!Ns.Worker.StepB", vm.CallTreeVm.CurrentRootName);
         }
     }
 }

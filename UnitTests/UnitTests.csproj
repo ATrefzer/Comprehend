@@ -18,7 +18,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\Launcher\Launcher.csproj" />
+		<ProjectReference Include="..\SequenceTraceExplorer\SequenceTraceExplorer.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

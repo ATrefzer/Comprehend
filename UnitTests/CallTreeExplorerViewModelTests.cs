@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using Launcher;
-using Launcher.Models;
-using Launcher.Profiler;
+using SequenceTraceExplorer.Models;
+using SequenceTraceExplorer.Profiler;
+using SequenceTraceExplorer.UI;
 
 namespace UnitTests
 {

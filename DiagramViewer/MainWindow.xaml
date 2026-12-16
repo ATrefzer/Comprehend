@@ -1,0 +1,41 @@
+<Window x:Class="DiagramViewer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Diagram Viewer"
+        Icon="pack://application:,,,/lamp.ico"
+        Height="760"
+        Width="1200"
+        WindowStartupLocation="CenterScreen">
+
+    <DockPanel>
+        <!-- Compact Native Toolbar -->
+        <Border DockPanel.Dock="Top"
+                Background="#FFF5F5F5"
+                BorderBrush="#FFDDDDDD"
+                BorderThickness="0 0 0 1"
+                Padding="6 4">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="Open File..." Padding="8 2" Height="24" Margin="2 0" Click="OpenFile_OnClick" />
+                    <Button Content="Copy Source" Padding="8 2" Height="24" Margin="2 0" Click="CopySource_OnClick" />
+                    <Button Content="Save SVG..." Padding="8 2" Height="24" Margin="2 0" FontWeight="SemiBold" Click="SaveSvg_OnClick" />
+                    <Button Content="Open in Browser" Padding="8 2" Height="24" Margin="2 0 0 0" Click="OpenInBrowser_OnClick" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="−" Width="26" Height="24" Margin="0 0 2 0" ToolTip="Zoom out" Click="ZoomOut_OnClick" />
+                    <Button Content="+" Width="26" Height="24" Margin="0 0 6 0" ToolTip="Zoom in" Click="ZoomIn_OnClick" />
+                    <Button Content="Fit" Padding="8 2" Height="24" Margin="0 0 4 0" ToolTip="Fit diagram to window" Click="Fit_OnClick" />
+                    <Button Content="100%" Padding="8 2" Height="24" Margin="0 0 10 0" ToolTip="Reset zoom to 100%" Click="ResetZoom_OnClick" />
+                    <TextBlock x:Name="StatusText"
+                               VerticalAlignment="Center"
+                               Foreground="#FF555555"
+                               Text="Initializing offline renderer..." />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <wv2:WebView2 x:Name="WebView" />
+    </DockPanel>
+</Window>
